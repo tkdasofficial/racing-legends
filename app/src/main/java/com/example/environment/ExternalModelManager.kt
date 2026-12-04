@@ -37,18 +37,102 @@ class ExternalModelManager(
 
     private val loadedGroups = mutableListOf<InstancedGroup>()
     private val loadedHeroAssets = mutableListOf<FilamentAsset>()
+    private val heroAssetsByPath = mutableMapOf<String, FilamentAsset>()
+    private val lazyGroupRegistry = mutableListOf<LazyInstancedGroup>()
+
+    var bytesLoadedNow: Long = 0L
+        private set
+    var bytesDeferredAtStartup: Long = 0L
+        private set
+    var heroReuseHits: Int = 0
+        private set
+    var lazyGroupsMaterialized: Int = 0
+        private set
 
     data class InstancedGroup(
         val asset: FilamentAsset,
-        val instances: List<FilamentInstance>
+        val instances: List<FilamentInstance>,
+        var isVisibleInScene: Boolean = true
     )
+
+    class LazyInstancedGroup(
+        val assetPath: String,
+        val placements: List<InstancePlacement>,
+        val assetByteSize: Long,
+        var group: InstancedGroup? = null
+    ) {
+        val isLoaded: Boolean
+            get() = group != null
+    }
+
+    fun registerDeferredGroup(
+        assetPath: String,
+        placements: List<InstancePlacement>
+    ): LazyInstancedGroup? {
+        if (placements.isEmpty()) return null
+        val size = queryAssetByteSize(assetPath)
+        bytesDeferredAtStartup += size
+        return LazyInstancedGroup(
+            assetPath = assetPath,
+            placements = placements,
+            assetByteSize = size,
+            group = null
+        ).also { lazyGroupRegistry.add(it) }
+    }
+
+    fun ensureGroupVisible(
+        scene: Scene,
+        lazyGroup: LazyInstancedGroup,
+        visible: Boolean
+    ) {
+        if (!visible) {
+            lazyGroup.group?.let { setGroupVisible(scene, it, false) }
+            return
+        }
+        val existing = lazyGroup.group
+        if (existing != null) {
+            setGroupVisible(scene, existing, true)
+            return
+        }
+        val loaded = loadInstancedGlb(
+            assetPath = lazyGroup.assetPath,
+            placements = lazyGroup.placements,
+            scene = scene,
+            addToSceneInitially = true
+        )
+        if (loaded != null) {
+            lazyGroup.group = loaded
+            lazyGroupsMaterialized++
+        }
+    }
+
+    private fun queryAssetByteSize(assetPath: String): Long {
+        return try {
+            assets.openFd(assetPath).use { it.length }
+        } catch (_: Throwable) {
+            try {
+                assets.open(assetPath).use { it.available().toLong() }
+            } catch (_: Throwable) {
+                0L
+            }
+        }
+    }
 
     fun loadHeroAsset(
         assetPath: String,
         scene: Scene,
         addToSceneInitially: Boolean = true
     ): FilamentAsset? {
+        heroAssetsByPath[assetPath]?.let { existing ->
+            heroReuseHits++
+            if (addToSceneInitially) {
+                scene.addEntities(existing.entities)
+            }
+            return existing
+        }
+
         val bytes = assets.open(assetPath).use { it.readBytes() }
+        bytesLoadedNow += bytes.size
         val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
         buffer.put(bytes)
         buffer.flip()
@@ -60,6 +144,7 @@ class ExternalModelManager(
             scene.addEntities(asset.entities)
         }
         loadedHeroAssets.add(asset)
+        heroAssetsByPath[assetPath] = asset
         return asset
     }
 
@@ -72,6 +157,7 @@ class ExternalModelManager(
         if (placements.isEmpty()) return null
 
         val bytes = assets.open(assetPath).use { it.readBytes() }
+        bytesLoadedNow += bytes.size
         val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
         buffer.put(bytes)
         buffer.flip()
@@ -99,13 +185,15 @@ class ExternalModelManager(
             outInstances.add(inst)
         }
 
-        val group = InstancedGroup(primaryAsset, outInstances)
+        val group = InstancedGroup(primaryAsset, outInstances, isVisibleInScene = addToSceneInitially)
         loadedGroups.add(group)
         return group
     }
 
     fun setGroupVisible(scene: Scene, group: InstancedGroup?, visible: Boolean) {
         group ?: return
+        if (group.isVisibleInScene == visible) return
+        group.isVisibleInScene = visible
         for (inst in group.instances) {
             if (visible) {
                 scene.addEntities(inst.entities)
@@ -125,11 +213,13 @@ class ExternalModelManager(
             assetLoader.destroyAsset(group.asset)
         }
         loadedGroups.clear()
+        lazyGroupRegistry.clear()
         for (hero in loadedHeroAssets) {
             scene.removeEntities(hero.entities)
             assetLoader.destroyAsset(hero)
         }
         loadedHeroAssets.clear()
+        heroAssetsByPath.clear()
         resourceLoader.destroy()
         assetLoader.destroy()
         materialProvider.destroy()

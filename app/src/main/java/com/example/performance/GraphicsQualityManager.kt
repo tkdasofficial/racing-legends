@@ -124,6 +124,12 @@ object GraphicsQualityManager {
             for (group in envEntities.externalDetailGroups) {
                 externalModels.setGroupVisible(scene, group, showDetail)
             }
+            for (lazyGroup in envEntities.externalMidLazyGroups) {
+                externalModels.ensureGroupVisible(scene, lazyGroup, showMid)
+            }
+            for (lazyGroup in envEntities.externalDetailLazyGroups) {
+                externalModels.ensureGroupVisible(scene, lazyGroup, showDetail)
+            }
         }
     }
 }

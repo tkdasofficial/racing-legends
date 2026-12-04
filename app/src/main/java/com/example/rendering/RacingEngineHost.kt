@@ -2,10 +2,12 @@ package com.example.rendering
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceView
 import com.example.camera.ChaseCameraController
+import com.example.environment.AssetCacheManager
 import com.example.environment.AssetTextureLoader
 import com.example.environment.EnvironmentBuilder
 import com.example.environment.EnvironmentEntities
@@ -63,6 +65,7 @@ class RacingEngineHost(context: Context) {
     val surfaceView: SurfaceView = SurfaceView(context)
 
     private val assetManager: AssetManager = context.assets
+    private val assetCacheManager = AssetCacheManager(context.cacheDir)
     private val engine: Engine = Engine.create()
     private val renderer: Renderer = engine.createRenderer()
     private val scene: Scene = engine.createScene()
@@ -125,7 +128,7 @@ class RacingEngineHost(context: Context) {
         val valleyGrid = withContext(Dispatchers.Default) {
             com.example.map.CircuitMap.spline
             com.example.map.CircuitMap.brakingSigns
-            EnvironmentBuilder.precomputeValleyGrid()
+            EnvironmentBuilder.precomputeValleyGrid(assetCacheManager)
         }
         if (isDestroyed) return
         setupViewAndLighting()
@@ -192,7 +195,8 @@ class RacingEngineHost(context: Context) {
             engine = engine,
             assets = assetManager,
             tracker = tracker,
-            signAtlasTexture = signAtlasTex
+            signAtlasTexture = signAtlasTex,
+            cacheManager = assetCacheManager
         )
 
         envEntities = EnvironmentBuilder.build(
@@ -201,7 +205,8 @@ class RacingEngineHost(context: Context) {
             tracker = tracker,
             materials = materials,
             externalModels = externalModels,
-            valleyGrid = valleyGrid
+            valleyGrid = valleyGrid,
+            initialQuality = currentQuality
         )
 
         val heroVehicle = GlbVehicleAttachment(externalModels)
@@ -220,6 +225,13 @@ class RacingEngineHost(context: Context) {
             lightManager = engine.lightManager,
             envEntities = envEntities,
             externalModels = externalModels
+        )
+        val cacheStats = assetCacheManager.snapshotStats()
+        Log.i(
+            "RacingAssetCache",
+            "startup quality=$currentQuality shaderHits=${cacheStats.shaderCacheHits}/${cacheStats.shaderCacheHits + cacheStats.shaderCacheMisses} " +
+                "valleyGridHit=${cacheStats.valleyGridCacheHit} glbLoadedBytes=${externalModels.bytesLoadedNow} " +
+                "glbDeferredBytes=${externalModels.bytesDeferredAtStartup}"
         )
         _isReady.value = true
     }

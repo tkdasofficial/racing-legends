@@ -94,6 +94,16 @@ object CircuitMap {
 
     fun startGridPose(): TrackSample = spline.sampleAtDistance(START_LINE_DISTANCE)
 
+    fun geometrySignature(): String = buildString {
+        append("w=").append(ASPHALT_WIDTH_METERS)
+        append("|cw=").append(CURB_WIDTH)
+        append("|bw=").append(BARRIER_HALF_WIDTH)
+        append("|s=").append(spline.samples.size)
+        for (p in rawControlPoints) {
+            append('|').append(p.x).append(',').append(p.y).append(',').append(p.z)
+        }
+    }
+
     /**
      * Queries road height & surface type at world (x, z).
      * Inside the track corridor, height matches the banked road surface accurately.

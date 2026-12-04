@@ -1,6 +1,7 @@
 package com.example.rendering
 
 import android.content.res.AssetManager
+import com.example.environment.AssetCacheManager
 import com.example.environment.AssetTextureLoader
 import com.google.android.filament.Engine
 import com.google.android.filament.Material
@@ -15,12 +16,16 @@ import com.google.android.filament.filamat.MaterialBuilder
  * - Multi-biome splatted Alpine terrain (grass_path_2, aerial_grass_rock, rock_face_03, snow)
  * - Normal-mapped pine & fir bark + alpha-masked pine & fir needle boughs
  * - Weathered galvanized steel barriers, signage, and placeholder vehicle finishes
+ *
+ * Uses [AssetCacheManager] to persist compiled `.filamat` binaries keyed by SHA-256 of each
+ * material's exact configuration & GLSL source so unchanged shaders reuse cached payloads across launches.
  */
 class PbrMaterials(
     engine: Engine,
     assets: AssetManager,
     tracker: FilamentResourceTracker,
-    signAtlasTexture: Texture
+    signAtlasTexture: Texture,
+    private val cacheManager: AssetCacheManager? = null
 ) {
     val roadInstance: MaterialInstance
     val terrainInstance: MaterialInstance
@@ -34,6 +39,38 @@ class PbrMaterials(
     val vehicleBodyInstance: MaterialInstance
     val vehicleTrimInstance: MaterialInstance
     val startLightRedInstance: MaterialInstance
+
+    private var materialBuilderInitialized = false
+
+    private fun ensureMaterialBuilderInit() {
+        if (!materialBuilderInitialized) {
+            MaterialBuilder.init()
+            materialBuilderInitialized = true
+        }
+    }
+
+    companion object {
+        internal const val SHADER_CACHE_SCHEMA = "filamat-v1"
+
+        /**
+         * Pure-JVM helper for resolving or updating content-hashed shader payloads.
+         * Returns `Pair(bytes, isCacheHit)` and cleans up prior hashes on miss.
+         */
+        fun resolveOrCompileShaderPayload(
+            materialName: String,
+            specSignature: String,
+            cacheManager: AssetCacheManager?,
+            compileBytes: () -> ByteArray
+        ): Pair<ByteArray, Boolean> {
+            val cached = cacheManager?.readCachedShaderBytes(materialName, specSignature)
+            if (cached != null) {
+                return cached to true
+            }
+            val compiled = compileBytes()
+            cacheManager?.writeCachedShaderBytes(materialName, specSignature, compiled)
+            return compiled to false
+        }
+    }
 
     init {
         val asphaltDiff = AssetTextureLoader.loadTexture2D(assets, engine, tracker, "textures/asphalt_diff.jpg", srgb = true)
@@ -57,7 +94,6 @@ class PbrMaterials(
         val firTwigRgba = AssetTextureLoader.loadTexture2D(assets, engine, tracker, "textures/fir_twig_rgba.png", srgb = true)
         val firTwigNor = AssetTextureLoader.loadTexture2D(assets, engine, tracker, "textures/fir_twig_nor.jpg", srgb = false)
 
-        MaterialBuilder.init()
         try {
             val repeatSampler = TextureSampler(
                 TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
@@ -82,41 +118,7 @@ class PbrMaterials(
             )
 
             // 1. Photorealistic Track Asphalt + Curbs + Markings + Verge PBR
-            val roadMat = compileMaterial(
-                engine,
-                tracker,
-                MaterialBuilder()
-                    .platform(MaterialBuilder.Platform.MOBILE)
-                    .name("PhotorealAsphaltPBR")
-                    .shading(MaterialBuilder.Shading.LIT)
-                    .require(MaterialBuilder.VertexAttribute.UV0)
-                    .require(MaterialBuilder.VertexAttribute.COLOR)
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "asphaltDiff"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "asphaltNor"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "asphaltArm"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "vergeDiff"
-                    )
-                    .material(
-                        """
+            val roadGlsl = """
                         void material(inout MaterialInputs material) {
                             vec2 roadUv = getUV0();
                             vec2 tileUv = vec2(roadUv.x * 2.4, roadUv.y * 2.4);
@@ -181,9 +183,45 @@ class PbrMaterials(
                                 material.reflectance = 0.16;
                             }
                         }
-                        """.trimIndent()
+            """.trimIndent()
+            val roadMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "PhotorealAsphaltPBR",
+                specSignature = "$SHADER_CACHE_SCHEMA|LIT|UV0,COLOR|asphaltDiff,asphaltNor,asphaltArm,vergeDiff|$roadGlsl"
+            ) {
+                MaterialBuilder()
+                    .platform(MaterialBuilder.Platform.MOBILE)
+                    .name("PhotorealAsphaltPBR")
+                    .shading(MaterialBuilder.Shading.LIT)
+                    .require(MaterialBuilder.VertexAttribute.UV0)
+                    .require(MaterialBuilder.VertexAttribute.COLOR)
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "asphaltDiff"
                     )
-            )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "asphaltNor"
+                    )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "asphaltArm"
+                    )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "vergeDiff"
+                    )
+                    .material(roadGlsl)
+            }
             roadInstance = tracker.track(roadMat.createInstance()).apply {
                 setParameter("asphaltDiff", asphaltDiff, repeatSampler)
                 setParameter("asphaltNor", asphaltNor, repeatSampler)
@@ -193,53 +231,7 @@ class PbrMaterials(
 
             // 2. Multi-Biome Photorealistic Alpine Valley & Mountain Terrain PBR
             // Vertex color channels: R = dirt/gravel verge, G = meadow grass blend, B = steep cliff rock, A = high snowline
-            val terrainMat = compileMaterial(
-                engine,
-                tracker,
-                MaterialBuilder()
-                    .platform(MaterialBuilder.Platform.MOBILE)
-                    .name("AlpineMultiBiomeTerrainPBR")
-                    .shading(MaterialBuilder.Shading.LIT)
-                    .require(MaterialBuilder.VertexAttribute.UV0)
-                    .require(MaterialBuilder.VertexAttribute.COLOR)
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "grassDiff"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "grassNor"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "meadowDiff"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "rockDiff"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "rockNor"
-                    )
-                    .samplerParameter(
-                        MaterialBuilder.SamplerType.SAMPLER_2D,
-                        MaterialBuilder.SamplerFormat.FLOAT,
-                        MaterialBuilder.ParameterPrecision.DEFAULT,
-                        "rockArm"
-                    )
-                    .material(
-                        """
+            val terrainGlsl = """
                         void material(inout MaterialInputs material) {
                             vec2 uvNear = getUV0();
                             vec2 uvMacro = uvNear * 0.23 + vec2(0.37, 0.61);
@@ -292,9 +284,57 @@ class PbrMaterials(
                             material.metallic = 0.0;
                             material.reflectance = mix(0.16, 0.34, snowW);
                         }
-                        """.trimIndent()
+            """.trimIndent()
+            val terrainMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "AlpineMultiBiomeTerrainPBR",
+                specSignature = "$SHADER_CACHE_SCHEMA|LIT|UV0,COLOR|grassDiff,grassNor,meadowDiff,rockDiff,rockNor,rockArm|$terrainGlsl"
+            ) {
+                MaterialBuilder()
+                    .platform(MaterialBuilder.Platform.MOBILE)
+                    .name("AlpineMultiBiomeTerrainPBR")
+                    .shading(MaterialBuilder.Shading.LIT)
+                    .require(MaterialBuilder.VertexAttribute.UV0)
+                    .require(MaterialBuilder.VertexAttribute.COLOR)
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "grassDiff"
                     )
-            )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "grassNor"
+                    )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "meadowDiff"
+                    )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "rockDiff"
+                    )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "rockNor"
+                    )
+                    .samplerParameter(
+                        MaterialBuilder.SamplerType.SAMPLER_2D,
+                        MaterialBuilder.SamplerFormat.FLOAT,
+                        MaterialBuilder.ParameterPrecision.DEFAULT,
+                        "rockArm"
+                    )
+                    .material(terrainGlsl)
+            }
             terrainInstance = tracker.track(terrainMat.createInstance()).apply {
                 setParameter("grassDiff", grassDiff, repeatSampler)
                 setParameter("grassNor", grassNor, repeatSampler)
@@ -305,9 +345,24 @@ class PbrMaterials(
             }
 
             // 3. Scanned Bark PBR Material (Pine & Fir)
-            val barkMat = compileMaterial(
-                engine,
-                tracker,
+            val barkGlsl = """
+                        void material(inout MaterialInputs material) {
+                            vec2 uv = getUV0();
+                            vec3 n = texture(materialParams_barkNor, uv).xyz * 2.0 - 1.0;
+                            material.normal = normalize(vec3(n.xy * 0.9, n.z));
+                            prepareMaterial(material);
+                            material.baseColor.rgb = texture(materialParams_barkDiff, uv).rgb * getColor().rgb;
+                            material.roughness = 0.92;
+                            material.metallic = 0.0;
+                            material.reflectance = 0.14;
+                        }
+            """.trimIndent()
+            val barkMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "AlpineBarkPBR",
+                specSignature = "$SHADER_CACHE_SCHEMA|LIT|UV0,COLOR|barkDiff,barkNor|$barkGlsl"
+            ) {
                 MaterialBuilder()
                     .platform(MaterialBuilder.Platform.MOBILE)
                     .name("AlpineBarkPBR")
@@ -326,21 +381,8 @@ class PbrMaterials(
                         MaterialBuilder.ParameterPrecision.DEFAULT,
                         "barkNor"
                     )
-                    .material(
-                        """
-                        void material(inout MaterialInputs material) {
-                            vec2 uv = getUV0();
-                            vec3 n = texture(materialParams_barkNor, uv).xyz * 2.0 - 1.0;
-                            material.normal = normalize(vec3(n.xy * 0.9, n.z));
-                            prepareMaterial(material);
-                            material.baseColor.rgb = texture(materialParams_barkDiff, uv).rgb * getColor().rgb;
-                            material.roughness = 0.92;
-                            material.metallic = 0.0;
-                            material.reflectance = 0.14;
-                        }
-                        """.trimIndent()
-                    )
-            )
+                    .material(barkGlsl)
+            }
             pineBarkInstance = tracker.track(barkMat.createInstance()).apply {
                 setParameter("barkDiff", pineBarkDiff, detailSampler)
                 setParameter("barkNor", pineBarkNor, detailSampler)
@@ -351,9 +393,25 @@ class PbrMaterials(
             }
 
             // 4. Real Photographic Alpha-Cutout Pine & Fir Needle Foliage PBR
-            val maskedTwigMat = compileMaterial(
-                engine,
-                tracker,
+            val maskedTwigGlsl = """
+                        void material(inout MaterialInputs material) {
+                            vec2 uv = getUV0();
+                            vec3 n = texture(materialParams_twigNor, uv).xyz * 2.0 - 1.0;
+                            material.normal = normalize(vec3(n.xy * 0.7, n.z));
+                            prepareMaterial(material);
+                            vec4 tex = texture(materialParams_twigRgba, uv);
+                            material.baseColor = vec4(tex.rgb * getColor().rgb, tex.a);
+                            material.roughness = 0.76;
+                            material.metallic = 0.0;
+                            material.reflectance = 0.24;
+                        }
+            """.trimIndent()
+            val maskedTwigMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "AlpineNeedleFoliageMaskedPBR",
+                specSignature = "$SHADER_CACHE_SCHEMA|LIT|MASKED:0.40|DS|UV0,COLOR|twigRgba,twigNor|$maskedTwigGlsl"
+            ) {
                 MaterialBuilder()
                     .platform(MaterialBuilder.Platform.MOBILE)
                     .name("AlpineNeedleFoliageMaskedPBR")
@@ -375,22 +433,8 @@ class PbrMaterials(
                         MaterialBuilder.ParameterPrecision.DEFAULT,
                         "twigNor"
                     )
-                    .material(
-                        """
-                        void material(inout MaterialInputs material) {
-                            vec2 uv = getUV0();
-                            vec3 n = texture(materialParams_twigNor, uv).xyz * 2.0 - 1.0;
-                            material.normal = normalize(vec3(n.xy * 0.7, n.z));
-                            prepareMaterial(material);
-                            vec4 tex = texture(materialParams_twigRgba, uv);
-                            material.baseColor = vec4(tex.rgb * getColor().rgb, tex.a);
-                            material.roughness = 0.76;
-                            material.metallic = 0.0;
-                            material.reflectance = 0.24;
-                        }
-                        """.trimIndent()
-                    )
-            )
+                    .material(maskedTwigGlsl)
+            }
             pineFoliageInstance = tracker.track(maskedTwigMat.createInstance()).apply {
                 setParameter("twigRgba", pineTwigRgba, clampSampler)
                 setParameter("twigNor", pineTwigNor, clampSampler)
@@ -401,16 +445,7 @@ class PbrMaterials(
             }
 
             // 5. Fallback / Simple Vertex-Colored Matte Material (start line checkers & trim)
-            val vertexColorMat = compileMaterial(
-                engine,
-                tracker,
-                MaterialBuilder()
-                    .platform(MaterialBuilder.Platform.MOBILE)
-                    .name("SimpleVertexLitPBR")
-                    .shading(MaterialBuilder.Shading.LIT)
-                    .require(MaterialBuilder.VertexAttribute.COLOR)
-                    .material(
-                        """
+            val vertexColorGlsl = """
                         void material(inout MaterialInputs material) {
                             prepareMaterial(material);
                             material.baseColor.rgb = getColor().rgb;
@@ -418,24 +453,24 @@ class PbrMaterials(
                             material.metallic = 0.0;
                             material.reflectance = 0.25;
                         }
-                        """.trimIndent()
-                    )
-            )
+            """.trimIndent()
+            val vertexColorMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "SimpleVertexLitPBR",
+                specSignature = "$SHADER_CACHE_SCHEMA|LIT|COLOR|$vertexColorGlsl"
+            ) {
+                MaterialBuilder()
+                    .platform(MaterialBuilder.Platform.MOBILE)
+                    .name("SimpleVertexLitPBR")
+                    .shading(MaterialBuilder.Shading.LIT)
+                    .require(MaterialBuilder.VertexAttribute.COLOR)
+                    .material(vertexColorGlsl)
+            }
             foliageInstance = tracker.track(vertexColorMat.createInstance())
 
             // 6. Weathered Galvanized Metal & Vehicle Material
-            val metalMat = compileMaterial(
-                engine,
-                tracker,
-                MaterialBuilder()
-                    .platform(MaterialBuilder.Platform.MOBILE)
-                    .name("MotorsportMetalPBR")
-                    .shading(MaterialBuilder.Shading.LIT)
-                    .require(MaterialBuilder.VertexAttribute.COLOR)
-                    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "metallicLevel")
-                    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughnessLevel")
-                    .material(
-                        """
+            val metalGlsl = """
                         void material(inout MaterialInputs material) {
                             prepareMaterial(material);
                             material.baseColor.rgb = getColor().rgb;
@@ -443,9 +478,22 @@ class PbrMaterials(
                             material.roughness = materialParams.roughnessLevel;
                             material.reflectance = 0.55;
                         }
-                        """.trimIndent()
-                    )
-            )
+            """.trimIndent()
+            val metalMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "MotorsportMetalPBR",
+                specSignature = "$SHADER_CACHE_SCHEMA|LIT|COLOR|metallicLevel,roughnessLevel|$metalGlsl"
+            ) {
+                MaterialBuilder()
+                    .platform(MaterialBuilder.Platform.MOBILE)
+                    .name("MotorsportMetalPBR")
+                    .shading(MaterialBuilder.Shading.LIT)
+                    .require(MaterialBuilder.VertexAttribute.COLOR)
+                    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "metallicLevel")
+                    .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughnessLevel")
+                    .material(metalGlsl)
+            }
             metalInstance = tracker.track(metalMat.createInstance()).apply {
                 setParameter("metallicLevel", 0.78f)
                 setParameter("roughnessLevel", 0.40f)
@@ -460,9 +508,21 @@ class PbrMaterials(
             }
 
             // 7. Signage & Brake Boards
-            val signMat = compileMaterial(
-                engine,
-                tracker,
+            val signGlsl = """
+                        void material(inout MaterialInputs material) {
+                            prepareMaterial(material);
+                            vec4 tex = texture(materialParams_signAtlas, getUV0());
+                            material.baseColor.rgb = tex.rgb * getColor().rgb;
+                            material.roughness = 0.42;
+                            material.metallic = 0.08;
+                        }
+            """.trimIndent()
+            val signMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "CircuitSignPBR",
+                specSignature = "$SHADER_CACHE_SCHEMA|LIT|UV0,COLOR|signAtlas|$signGlsl"
+            ) {
                 MaterialBuilder()
                     .platform(MaterialBuilder.Platform.MOBILE)
                     .name("CircuitSignPBR")
@@ -475,56 +535,70 @@ class PbrMaterials(
                         MaterialBuilder.ParameterPrecision.DEFAULT,
                         "signAtlas"
                     )
-                    .material(
-                        """
-                        void material(inout MaterialInputs material) {
-                            prepareMaterial(material);
-                            vec4 tex = texture(materialParams_signAtlas, getUV0());
-                            material.baseColor.rgb = tex.rgb * getColor().rgb;
-                            material.roughness = 0.42;
-                            material.metallic = 0.08;
-                        }
-                        """.trimIndent()
-                    )
-            )
+                    .material(signGlsl)
+            }
             signInstance = tracker.track(signMat.createInstance()).apply {
                 setParameter("signAtlas", signAtlasTexture, clampSampler)
             }
 
             // 8. Emissive Start Gantry Lights
-            val lightPodMat = compileMaterial(
-                engine,
-                tracker,
+            val lightPodGlsl = """
+                        void material(inout MaterialInputs material) {
+                            prepareMaterial(material);
+                            material.baseColor.rgb = materialParams.emissiveColor;
+                        }
+            """.trimIndent()
+            val lightPodMat = loadOrCompileMaterial(
+                engine = engine,
+                tracker = tracker,
+                materialName = "StartLightEmissive",
+                specSignature = "$SHADER_CACHE_SCHEMA|UNLIT|emissiveColor|$lightPodGlsl"
+            ) {
                 MaterialBuilder()
                     .platform(MaterialBuilder.Platform.MOBILE)
                     .name("StartLightEmissive")
                     .shading(MaterialBuilder.Shading.UNLIT)
                     .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "emissiveColor")
-                    .material(
-                        """
-                        void material(inout MaterialInputs material) {
-                            prepareMaterial(material);
-                            material.baseColor.rgb = materialParams.emissiveColor;
-                        }
-                        """.trimIndent()
-                    )
-            )
+                    .material(lightPodGlsl)
+            }
             startLightRedInstance = tracker.track(lightPodMat.createInstance()).apply {
                 setParameter("emissiveColor", 0.15f, 0.92f, 0.45f)
             }
         } finally {
-            MaterialBuilder.shutdown()
+            if (materialBuilderInitialized) {
+                MaterialBuilder.shutdown()
+            }
         }
     }
 
-    private fun compileMaterial(
+    private fun loadOrCompileMaterial(
         engine: Engine,
         tracker: FilamentResourceTracker,
-        builder: MaterialBuilder
+        materialName: String,
+        specSignature: String,
+        createBuilder: () -> MaterialBuilder
     ): Material {
-        val pkg = builder.build()
-        check(pkg.isValid) { "Failed to compile Filament material package" }
+        val cachedBytes = cacheManager?.readCachedShaderBytes(materialName, specSignature)
+        if (cachedBytes != null) {
+            try {
+                val cachedBuf = AssetCacheManager.toDirectNativeBuffer(cachedBytes)
+                val cachedMat = Material.Builder().payload(cachedBuf, cachedBuf.remaining()).build(engine)
+                return tracker.track(cachedMat)
+            } catch (_: Throwable) {
+                cacheManager.invalidateShader(materialName)
+            }
+        }
+
+        ensureMaterialBuilderInit()
+        val pkg = createBuilder().build()
+        check(pkg.isValid) { "Failed to compile Filament material package: $materialName" }
         val buf = pkg.buffer
+        if (cacheManager != null) {
+            val dup = buf.duplicate()
+            val rawBytes = ByteArray(dup.remaining())
+            dup.get(rawBytes)
+            cacheManager.writeCachedShaderBytes(materialName, specSignature, rawBytes)
+        }
         val mat = Material.Builder().payload(buf, buf.remaining()).build(engine)
         return tracker.track(mat)
     }

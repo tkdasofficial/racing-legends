@@ -1,6 +1,7 @@
 package com.example.environment
 
 import com.example.map.CircuitMap
+import com.example.performance.GraphicsQuality
 import com.example.rendering.FilamentResourceTracker
 import com.example.rendering.MeshBuilder
 import com.example.rendering.PbrMaterials
@@ -19,8 +20,10 @@ data class EnvironmentEntities(
     val permanentEntities: List<Int>,
     val detailFoliageEntities: List<Int>,
     val midFoliageEntities: List<Int>,
-    val externalDetailGroups: List<ExternalModelManager.InstancedGroup>,
-    val externalMidGroups: List<ExternalModelManager.InstancedGroup>
+    val externalDetailGroups: List<ExternalModelManager.InstancedGroup> = emptyList(),
+    val externalMidGroups: List<ExternalModelManager.InstancedGroup> = emptyList(),
+    val externalDetailLazyGroups: List<ExternalModelManager.LazyInstancedGroup> = emptyList(),
+    val externalMidLazyGroups: List<ExternalModelManager.LazyInstancedGroup> = emptyList()
 )
 
 /**
@@ -41,29 +44,36 @@ object EnvironmentBuilder {
         val distRoadGrid: FloatArray
     )
 
-    fun precomputeValleyGrid(): PrecomputedValleyGrid {
+    fun precomputeValleyGrid(cacheManager: AssetCacheManager? = null): PrecomputedValleyGrid {
         val totalDivs = AlpineTerrain.VALLEY_GRID_DIVISIONS
         val gridSide = totalDivs + 1
-        val extent = AlpineTerrain.VALLEY_HALF_EXTENT
-        val cellSize = (extent * 2f) / totalDivs
+        val specSignature = "${CircuitMap.geometrySignature()}|${AlpineTerrain.terrainSignature()}"
 
-        val heightGrid = FloatArray(gridSide * gridSide)
-        val distRoadGrid = FloatArray(gridSide * gridSide)
-        var rowHint: Int? = null
-        for (gz in 0 until gridSide) {
-            val worldZ = -extent + gz * cellSize
-            var colHint = rowHint
-            for (gx in 0 until gridSide) {
-                val worldX = -extent + gx * cellSize
-                val closest = CircuitMap.spline.closestPoint(worldX, worldZ, colHint)
-                colHint = closest.index
-                if (gx == 0) rowHint = closest.index
-                val idx = gz * gridSide + gx
-                heightGrid[idx] = AlpineTerrain.sampleValleyHeight(worldX, worldZ, closest)
-                distRoadGrid[idx] = closest.distanceToCenterline
+        val computeGrid = {
+            val extent = AlpineTerrain.VALLEY_HALF_EXTENT
+            val cellSize = (extent * 2f) / totalDivs
+
+            val heightGrid = FloatArray(gridSide * gridSide)
+            val distRoadGrid = FloatArray(gridSide * gridSide)
+            var rowHint: Int? = null
+            for (gz in 0 until gridSide) {
+                val worldZ = -extent + gz * cellSize
+                var colHint = rowHint
+                for (gx in 0 until gridSide) {
+                    val worldX = -extent + gx * cellSize
+                    val closest = CircuitMap.spline.closestPoint(worldX, worldZ, colHint)
+                    colHint = closest.index
+                    if (gx == 0) rowHint = closest.index
+                    val idx = gz * gridSide + gx
+                    heightGrid[idx] = AlpineTerrain.sampleValleyHeight(worldX, worldZ, closest)
+                    distRoadGrid[idx] = closest.distanceToCenterline
+                }
             }
+            PrecomputedValleyGrid(heightGrid, distRoadGrid)
         }
-        return PrecomputedValleyGrid(heightGrid, distRoadGrid)
+
+        return cacheManager?.loadOrComputeValleyGrid(specSignature, gridSide, computeGrid)
+            ?: computeGrid()
     }
 
     fun build(
@@ -72,7 +82,8 @@ object EnvironmentBuilder {
         tracker: FilamentResourceTracker,
         materials: PbrMaterials,
         externalModels: ExternalModelManager,
-        valleyGrid: PrecomputedValleyGrid = precomputeValleyGrid()
+        valleyGrid: PrecomputedValleyGrid = precomputeValleyGrid(),
+        initialQuality: GraphicsQuality = GraphicsQuality.MEDIUM
     ): EnvironmentEntities {
         val permanent = mutableListOf<Int>()
         val midFoliage = mutableListOf<Int>()
@@ -93,24 +104,37 @@ object EnvironmentBuilder {
         // 4. Photorealistic multi-species Pine & Fir forest sectors (6x6 spatial grid)
         buildRealisticForestSectors(engine, tracker, materials, midFoliage, detailFoliage)
 
+        val showMid = initialQuality != GraphicsQuality.LOW
+        val showDetail = initialQuality == GraphicsQuality.HIGH
         permanent.forEach { scene.addEntity(it) }
-        midFoliage.forEach { scene.addEntity(it) }
-        detailFoliage.forEach { scene.addEntity(it) }
+        if (showMid) midFoliage.forEach { scene.addEntity(it) }
+        if (showDetail) detailFoliage.forEach { scene.addEntity(it) }
 
         // 5. Instanced External CC0 3D GLB Assets from Poly Haven
-        val externalMid = mutableListOf<ExternalModelManager.InstancedGroup>()
-        val externalDetail = mutableListOf<ExternalModelManager.InstancedGroup>()
+        // Assets hidden in the initial quality preset are deferred as LazyInstancedGroup
+        // descriptors and only parsed/uploaded to GPU if the user switches to that tier.
+        val externalMidLazy = mutableListOf<ExternalModelManager.LazyInstancedGroup>()
+        val externalDetailLazy = mutableListOf<ExternalModelManager.LazyInstancedGroup>()
 
         placeExternalMountainsides(externalModels, scene)
-        placeExternalRacingInfrastructure(externalModels, scene, externalMid)
-        placeExternalRocksAndVegetation(externalModels, scene, externalMid, externalDetail)
+        placeExternalRacingInfrastructure(externalModels, scene, externalMidLazy, loadMidImmediately = showMid)
+        placeExternalRocksAndVegetation(
+            externalModels = externalModels,
+            scene = scene,
+            midGroups = externalMidLazy,
+            detailGroups = externalDetailLazy,
+            loadMidImmediately = showMid,
+            loadDetailImmediately = showDetail
+        )
 
         return EnvironmentEntities(
             permanentEntities = permanent,
             detailFoliageEntities = detailFoliage,
             midFoliageEntities = midFoliage,
-            externalDetailGroups = externalDetail,
-            externalMidGroups = externalMid
+            externalDetailGroups = externalDetailLazy.mapNotNull { it.group },
+            externalMidGroups = externalMidLazy.mapNotNull { it.group },
+            externalDetailLazyGroups = externalDetailLazy,
+            externalMidLazyGroups = externalMidLazy
         )
     }
 
@@ -791,7 +815,8 @@ object EnvironmentBuilder {
     private fun placeExternalRacingInfrastructure(
         externalModels: ExternalModelManager,
         scene: Scene,
-        midGroups: MutableList<ExternalModelManager.InstancedGroup>
+        midGroups: MutableList<ExternalModelManager.LazyInstancedGroup>,
+        loadMidImmediately: Boolean
     ) {
         val samples = CircuitMap.spline.samples
 
@@ -825,7 +850,7 @@ object EnvironmentBuilder {
                 fencePlacements.add(InstancePlacement(Vec3(pos.x, y, pos.z), yaw, scale = scale))
             }
         }
-        externalModels.loadInstancedGlb("models/modular_chainlink_fence.glb", fencePlacements, scene, true)
+        loadOrDeferGroup(externalModels, "models/modular_chainlink_fence.glb", fencePlacements, scene, loadMidImmediately)
             ?.let { midGroups.add(it) }
 
         // 3. Circuit street lamps along Main Start/Finish straight & Back Straight
@@ -838,15 +863,17 @@ object EnvironmentBuilder {
             val yaw = atan2(s.right.x, s.right.z)
             lampPlacements.add(InstancePlacement(Vec3(pos.x, y, pos.z), yaw, scale = 1.35f))
         }
-        externalModels.loadInstancedGlb("models/street_lamp_01.glb", lampPlacements, scene, true)
+        loadOrDeferGroup(externalModels, "models/street_lamp_01.glb", lampPlacements, scene, loadMidImmediately)
             ?.let { midGroups.add(it) }
     }
 
     private fun placeExternalRocksAndVegetation(
         externalModels: ExternalModelManager,
         scene: Scene,
-        midGroups: MutableList<ExternalModelManager.InstancedGroup>,
-        detailGroups: MutableList<ExternalModelManager.InstancedGroup>
+        midGroups: MutableList<ExternalModelManager.LazyInstancedGroup>,
+        detailGroups: MutableList<ExternalModelManager.LazyInstancedGroup>,
+        loadMidImmediately: Boolean,
+        loadDetailImmediately: Boolean
     ) {
         val mossRocks = mutableListOf<InstancePlacement>()
         val boulders = mutableListOf<InstancePlacement>()
@@ -934,14 +961,30 @@ object EnvironmentBuilder {
             }
         }
 
-        externalModels.loadInstancedGlb("models/rock_moss_set_01.glb", mossRocks, scene, true)?.let { midGroups.add(it) }
-        externalModels.loadInstancedGlb("models/boulder_01.glb", boulders, scene, true)?.let { midGroups.add(it) }
-        externalModels.loadInstancedGlb("models/rock_07.glb", smallRocks, scene, true)?.let { detailGroups.add(it) }
-        externalModels.loadInstancedGlb("models/shrub_02.glb", shrubsA, scene, true)?.let { midGroups.add(it) }
-        externalModels.loadInstancedGlb("models/shrub_03.glb", shrubsB, scene, true)?.let { detailGroups.add(it) }
-        externalModels.loadInstancedGlb("models/fern_02.glb", ferns, scene, true)?.let { detailGroups.add(it) }
-        externalModels.loadInstancedGlb("models/grass_medium_02.glb", grasses, scene, true)?.let { detailGroups.add(it) }
-        externalModels.loadInstancedGlb("models/tree_stump_01.glb", stumps, scene, true)?.let { detailGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/rock_moss_set_01.glb", mossRocks, scene, loadMidImmediately)?.let { midGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/boulder_01.glb", boulders, scene, loadMidImmediately)?.let { midGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/rock_07.glb", smallRocks, scene, loadDetailImmediately)?.let { detailGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/shrub_02.glb", shrubsA, scene, loadMidImmediately)?.let { midGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/shrub_03.glb", shrubsB, scene, loadDetailImmediately)?.let { detailGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/fern_02.glb", ferns, scene, loadDetailImmediately)?.let { detailGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/grass_medium_02.glb", grasses, scene, loadDetailImmediately)?.let { detailGroups.add(it) }
+        loadOrDeferGroup(externalModels, "models/tree_stump_01.glb", stumps, scene, loadDetailImmediately)?.let { detailGroups.add(it) }
+    }
+
+    private fun loadOrDeferGroup(
+        externalModels: ExternalModelManager,
+        assetPath: String,
+        placements: List<InstancePlacement>,
+        scene: Scene,
+        loadImmediately: Boolean
+    ): ExternalModelManager.LazyInstancedGroup? {
+        if (placements.isEmpty()) return null
+        return if (loadImmediately) {
+            val loaded = externalModels.loadInstancedGlb(assetPath, placements, scene, addToSceneInitially = true)
+            loaded?.let { ExternalModelManager.LazyInstancedGroup(assetPath, placements, 0L, it) }
+        } else {
+            externalModels.registerDeferredGroup(assetPath, placements)
+        }
     }
 
     private data class QuadColor(val r: Float, val g: Float, val b: Float, val a: Float)

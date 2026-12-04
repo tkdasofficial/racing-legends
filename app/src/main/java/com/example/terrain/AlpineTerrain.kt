@@ -25,6 +25,9 @@ object AlpineTerrain {
     const val MOUNTAIN_RADIAL_RINGS = 26
     const val MOUNTAIN_ANGULAR_SEGMENTS = 128
 
+    fun terrainSignature(): String =
+        "v1|ext=$VALLEY_HALF_EXTENT|divs=$VALLEY_GRID_DIVISIONS|mir=$MOUNTAIN_INNER_RADIUS|mor=$MOUNTAIN_OUTER_RADIUS"
+
     /**
      * Multi-octave natural rolling Alpine hillside height with subtle ridged crests.
      */
