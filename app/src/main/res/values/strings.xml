@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Racing Legends</string>
+    <string name="cd_steering_wheel">Virtual steering wheel</string>
+    <string name="cd_accelerate">Accelerate</string>
+    <string name="cd_reverse">Reverse</string>
+    <string name="cd_front_brake">Front brake</string>
+    <string name="cd_rear_brake">Rear brake</string>
+    <string name="cd_minimap">Road-following circuit minimap</string>
+    <string name="cd_reset_grid">Reset vehicle to starting grid</string>
+    <string name="label_front_brake">FRONT BRAKE</string>
+    <string name="label_rear_brake">REAR BRAKE</string>
+    <string name="label_accelerate">ACCEL</string>
+    <string name="label_reverse">REV</string>
+    <string name="unit_kmh">KM/H</string>
+    <string name="loading_circuit">PREPARING ALPINE CIRCUIT…</string>
+    <string name="cd_credits_licenses">Open credits and asset licenses</string>
+    <string name="credits_licenses_title">CREDITS &amp; LICENSES</string>
+    <string name="credits_licenses_subtitle">Verified External 3D Models, PBR Textures &amp; Sky Assets (CC BY 4.0 &amp; CC0 1.0)</string>
+    <string name="close_credits">CLOSE</string>
+</resources>

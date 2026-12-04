@@ -1,0 +1,6 @@
+{
+  "name": "Racing Legends",
+  "description": "Native Android 3D Alpine racing circuit prototype with Filament PBR rendering, telemetry HUD, and modular vehicle architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
