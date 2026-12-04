@@ -1,7 +1,6 @@
 package com.example.vehicle
 
 import android.opengl.Matrix
-import android.os.SystemClock
 import com.example.environment.ExternalModelManager
 import com.example.track.Vec3
 import com.google.android.filament.Box
@@ -25,7 +24,8 @@ import kotlin.math.sin
  */
 class GlbVehicleAttachment(
     private val externalModels: ExternalModelManager,
-    private val assetPath: String = HERO_ASSET_PATH
+    private val assetPath: String = HERO_ASSET_PATH,
+    private val preparedBuffer: ExternalModelManager.PreparedHeroGlbBuffer? = null
 ) : VehicleAttachment {
 
     companion object {
@@ -59,7 +59,6 @@ class GlbVehicleAttachment(
 
     private var spoilerLift = 0f
     private var spoilerTilt = 0f
-    private var lastUpdateMs = 0L
     private var lastBrakingState: Boolean? = null
     private var lastReversingState: Boolean? = null
     private var lastSubNodesApplied = false
@@ -80,11 +79,13 @@ class GlbVehicleAttachment(
 
     override fun attachToScene(engine: Engine, scene: Scene) {
         if (heroAsset != null) return
-        val asset = externalModels.loadHeroAsset(
+        val asset = (preparedBuffer?.let {
+            externalModels.uploadPreparedHeroAsset(it, scene, addToSceneInitially = true)
+        } ?: externalModels.loadHeroAsset(
             assetPath = assetPath,
             scene = scene,
             addToSceneInitially = true
-        ) ?: return
+        )) ?: return
 
         heroAsset = asset
         attachedToScene = true
@@ -179,17 +180,16 @@ class GlbVehicleAttachment(
 
         // Interior Steering Wheel
         steeringWheelPart = resolvePart("Steering Wheel", MeshPivot(0.3291f, -0.4624f, 0.6525f))
-        lastUpdateMs = SystemClock.elapsedRealtime()
     }
 
     override fun updateFromTelemetry(engine: Engine, state: VehicleState) {
+        updateFromTelemetry(engine, state, 1f / 60f)
+    }
+
+    override fun updateFromTelemetry(engine: Engine, state: VehicleState, dtSeconds: Float) {
         val asset = heroAsset ?: return
         val tm = engine.transformManager
-
-        val nowMs = SystemClock.elapsedRealtime()
-        val dt = if (lastUpdateMs == 0L) 1f / 60f
-        else ((nowMs - lastUpdateMs) / 1000f).coerceIn(0.001f, 0.05f)
-        lastUpdateMs = nowMs
+        val dt = dtSeconds.coerceIn(0.001f, 0.05f)
 
         // 1. Build RIGHT-HANDED chassis world matrix (det = +1).
         // Because the GLB's internal root transform (Sketchfab_model * fbx * child base matrices)

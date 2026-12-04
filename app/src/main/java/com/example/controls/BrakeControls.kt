@@ -91,25 +91,26 @@ private fun IndependentBrakeButton(
     onPressedChanged: (Boolean) -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
+    val latestOnPressedChanged by androidx.compose.runtime.rememberUpdatedState(onPressedChanged)
     val shape = RoundedCornerShape(14.dp)
 
     Box(
         modifier = Modifier
-            .widthIn(min = 104.dp)
-            .heightIn(min = 50.dp)
+            .widthIn(min = 82.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(
                 brush = Brush.verticalGradient(
                     colors = if (pressed) {
-                        listOf(activeAccent.copy(alpha = 0.80f), activeDark.copy(alpha = 0.92f))
+                        listOf(activeAccent.copy(alpha = 0.78f), activeDark.copy(alpha = 0.90f))
                     } else {
-                        listOf(Color(0xAA0F172A), Color(0xBB090E1A))
+                        listOf(Color(0x880D1624), Color(0x99070C14))
                     }
                 )
             )
             .border(
-                width = if (pressed) 2.dp else 1.2.dp,
-                color = if (pressed) activeAccent else activeAccent.copy(alpha = 0.55f),
+                width = if (pressed) 1.8.dp else 1.dp,
+                color = if (pressed) activeAccent else activeAccent.copy(alpha = 0.45f),
                 shape = shape
             )
             .testTag(testTagName)
@@ -119,25 +120,28 @@ private fun IndependentBrakeButton(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     pressed = true
-                    onPressedChanged(true)
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) {
+                    latestOnPressedChanged(true)
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) {
+                                ch.consume()
+                                break
+                            }
                             ch.consume()
-                            break
                         }
-                        ch.consume()
+                    } finally {
+                        pressed = false
+                        latestOnPressedChanged(false)
                     }
-                    pressed = false
-                    onPressedChanged(false)
                 }
             }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 11.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(

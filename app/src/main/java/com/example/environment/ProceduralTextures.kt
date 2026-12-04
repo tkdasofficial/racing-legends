@@ -104,67 +104,104 @@ object ProceduralTextures {
     }
 
     /**
-     * 512x256 texture atlas divided into 4 UV quadrants:
-     * - Top-Left  (u 0..0.5, v 0..0.5): "150" brake board
-     * - Top-Right (u 0.5..1, v 0..0.5): "100" brake board
-     * - Bot-Left  (u 0..0.5, v 0.5..1): "50" brake board
-     * - Bot-Right (u 0.5..1, v 0.5..1): High-vis Chevron + "RACING LEGENDS" banner
+     * 1024x512 procedural motorsport signage atlas (zero external downloads):
+     * - Top-Left  (0..0.33, 0..0.5): "150" brake board
+     * - Top-Mid   (0.33..0.66, 0..0.5): "100" brake board
+     * - Top-Right (0.66..1.0, 0..0.5): "50" brake board
+     * - Bot-Slot0 (0.00..0.25, 0.5..1.0): High-vis Corner Chevron
+     * - Bot-Slot1 (0.25..0.50, 0.5..1.0): "RACING LEGENDS // ALPINE CIRCUIT" banner
+     * - Bot-Slot2 (0.50..0.75, 0.5..1.0): "APEX MOTORSPORT" fictional sponsor hoarding
+     * - Bot-Slot3 (0.75..1.00, 0.5..1.0): "VELOCE TIRES • KRONOS OIL" fictional sponsor hoarding
      */
-    fun createSignAtlasTexture(engine: Engine, tracker: FilamentResourceTracker): Texture {
-        val w = 512
-        val h = 256
+    fun prepareSignAtlasData(): AssetTextureLoader.DecodedTextureData {
+        val w = 1024
+        val h = 512
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        fun drawBrakeBoard(left: Float, top: Float, label: String, accentColor: Int) {
+        fun drawBrakeBoard(left: Float, top: Float, width: Float, label: String, accentColor: Int) {
             paint.color = Color.rgb(245, 247, 250)
-            canvas.drawRect(left, top, left + 256f, top + 128f, paint)
+            canvas.drawRect(left, top, left + width, top + 256f, paint)
             paint.color = accentColor
-            canvas.drawRect(left, top, left + 256f, top + 14f, paint)
-            canvas.drawRect(left, top + 114f, left + 256f, top + 128f, paint)
+            canvas.drawRect(left, top, left + width, top + 26f, paint)
+            canvas.drawRect(left, top + 230f, left + width, top + 256f, paint)
             paint.color = Color.rgb(18, 22, 30)
-            paint.textSize = 72f
+            paint.textSize = 132f
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             paint.textAlign = Paint.Align.CENTER
-            canvas.drawText(label, left + 128f, top + 90f, paint)
+            canvas.drawText(label, left + width * 0.5f, top + 174f, paint)
         }
 
-        drawBrakeBoard(0f, 0f, "150", Color.rgb(20, 90, 180))
-        drawBrakeBoard(256f, 0f, "100", Color.rgb(230, 120, 15))
-        drawBrakeBoard(0f, 128f, "50", Color.rgb(215, 35, 35))
+        drawBrakeBoard(0f, 0f, 341f, "150", Color.rgb(20, 90, 180))
+        drawBrakeBoard(341f, 0f, 341f, "100", Color.rgb(230, 120, 15))
+        drawBrakeBoard(682f, 0f, 342f, "50", Color.rgb(215, 35, 35))
 
-        // Bottom-Right split: left half = corner chevron, right half = RACING LEGENDS banner
+        // Slot 0 (x 0..256, y 256..512): Double high-vis chevron
         paint.color = Color.rgb(18, 22, 28)
-        canvas.drawRect(256f, 128f, 384f, 256f, paint)
-        paint.color = Color.rgb(248, 200, 28)
-        val chev = Path().apply {
-            moveTo(286f, 146f)
-            lineTo(322f, 146f)
-            lineTo(358f, 192f)
-            lineTo(322f, 238f)
-            lineTo(286f, 238f)
-            lineTo(322f, 192f)
-            close()
+        canvas.drawRect(0f, 256f, 256f, 512f, paint)
+        paint.color = Color.rgb(250, 204, 21)
+        for (offsetX in floatArrayOf(40f, 124f)) {
+            val chev = Path().apply {
+                moveTo(offsetX, 290f)
+                lineTo(offsetX + 42f, 290f)
+                lineTo(offsetX + 94f, 384f)
+                lineTo(offsetX + 42f, 478f)
+                lineTo(offsetX, 478f)
+                lineTo(offsetX + 52f, 384f)
+                close()
+            }
+            canvas.drawPath(chev, paint)
         }
-        canvas.drawPath(chev, paint)
 
-        paint.color = Color.rgb(15, 26, 44)
-        canvas.drawRect(384f, 128f, 512f, 256f, paint)
+        // Slot 1 (x 256..512, y 256..512): Start Gantry & Circuit Banner
+        paint.color = Color.rgb(12, 22, 38)
+        canvas.drawRect(256f, 256f, 512f, 512f, paint)
         paint.color = Color.rgb(56, 189, 248)
-        canvas.drawRect(384f, 128f, 512f, 140f, paint)
-        canvas.drawRect(384f, 244f, 512f, 256f, paint)
+        canvas.drawRect(256f, 256f, 512f, 276f, paint)
+        canvas.drawRect(256f, 492f, 512f, 512f, paint)
         paint.color = Color.WHITE
-        paint.textSize = 18f
+        paint.textSize = 40f
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText("RACING", 448f, 184f, paint)
-        canvas.drawText("LEGENDS", 448f, 212f, paint)
+        canvas.drawText("RACING", 384f, 368f, paint)
+        canvas.drawText("LEGENDS", 384f, 424f, paint)
+
+        // Slot 2 (x 512..768, y 256..512): APEX MOTORSPORT hoarding
+        paint.color = Color.rgb(15, 23, 42)
+        canvas.drawRect(512f, 256f, 768f, 512f, paint)
+        paint.color = Color.rgb(239, 68, 68)
+        canvas.drawRect(512f, 256f, 540f, 512f, paint)
+        canvas.drawRect(512f, 488f, 768f, 512f, paint)
+        paint.color = Color.WHITE
+        paint.textSize = 44f
+        canvas.drawText("APEX GT", 648f, 376f, paint)
+        paint.color = Color.rgb(56, 189, 248)
+        paint.textSize = 24f
+        canvas.drawText("ALPINE GP SERIES", 648f, 426f, paint)
+
+        // Slot 3 (x 768..1024, y 256..512): VELOCE TIRES / KRONOS OIL hoarding
+        paint.color = Color.rgb(20, 32, 26)
+        canvas.drawRect(768f, 256f, 1024f, 512f, paint)
+        paint.color = Color.rgb(245, 158, 11)
+        canvas.drawRect(768f, 256f, 1024f, 278f, paint)
+        canvas.drawRect(768f, 490f, 1024f, 512f, paint)
+        paint.color = Color.rgb(248, 250, 252)
+        paint.textSize = 42f
+        canvas.drawText("VELOCE", 896f, 374f, paint)
+        paint.color = Color.rgb(52, 211, 153)
+        paint.textSize = 24f
+        canvas.drawText("PRO GRIP TIRES", 896f, 424f, paint)
 
         val buf = ByteBuffer.allocateDirect(bmp.byteCount)
         bmp.copyPixelsToBuffer(buf)
         buf.flip()
         bmp.recycle()
-        return uploadTexture2D(engine, tracker, w, h, buf, srgb = false)
+        return AssetTextureLoader.DecodedTextureData(w, h, buf, srgb = false)
+    }
+
+    fun createSignAtlasTexture(engine: Engine, tracker: FilamentResourceTracker): Texture {
+        val decoded = prepareSignAtlasData()
+        return uploadTexture2D(engine, tracker, decoded.width, decoded.height, decoded.buffer, srgb = false)
     }
 
     data class SkyAndIbl(

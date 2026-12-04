@@ -184,7 +184,28 @@ class TrackSpline(
         outXZ[1] = pa.z + (pb.z - pa.z) * frac
     }
 
-    fun closestPoint(x: Float, z: Float, hintIndex: Int? = null): ClosestTrackResult {
+    /**
+     * Mutable zero-allocation holder for 60 FPS vehicle physics & chase camera queries.
+     */
+    class MutableClosestTrackResult {
+        var distance: Float = 0f
+        var posX: Float = 0f; var posY: Float = 0f; var posZ: Float = 0f
+        var tangX: Float = 0f; var tangY: Float = 0f; var tangZ: Float = 1f
+        var rightX: Float = 1f; var rightY: Float = 0f; var rightZ: Float = 0f
+        var normX: Float = 0f; var normY: Float = 1f; var normZ: Float = 0f
+        var curvature: Float = 0f
+        var bankRadians: Float = 0f
+        var signedLateralOffset: Float = 0f
+        var distanceToCenterline: Float = 0f
+        var index: Int = 0
+    }
+
+    fun closestPointInto(
+        x: Float,
+        z: Float,
+        hintIndex: Int?,
+        out: MutableClosestTrackResult
+    ) {
         val n = samples.size
         var bestIdx = 0
         var bestDistSq = Float.MAX_VALUE
@@ -202,7 +223,6 @@ class TrackSpline(
                     bestIdx = idx
                 }
             }
-            // If far from hint window (e.g., teleported or reset), fall back to full scan
             if (bestDistSq > 45f * 45f) {
                 bestDistSq = Float.MAX_VALUE
                 for (idx in 0 until n) {
@@ -229,7 +249,6 @@ class TrackSpline(
             }
         }
 
-        // Sub-sample refinement between bestIdx-1 and bestIdx+1
         val prevSample = samples[(bestIdx - 1 + n) % n]
         val currSample = samples[bestIdx]
         val nextSample = samples[(bestIdx + 1) % n]
@@ -249,36 +268,68 @@ class TrackSpline(
             (((x - ax) * abx + (z - az) * abz) / abLenSq).coerceIn(0f, 1f)
         } else 0f
 
-        val refinedPos = currSample.position.lerp(neighbor.position, t)
-        val refinedTangent = currSample.tangent.lerp(neighbor.tangent, t).normalized()
-        val refinedRight = currSample.right.lerp(neighbor.right, t).normalized()
-        val refinedNormal = refinedRight.cross(refinedTangent).normalized()
+        val px = currSample.position.x + (neighbor.position.x - currSample.position.x) * t
+        val py = currSample.position.y + (neighbor.position.y - currSample.position.y) * t
+        val pz = currSample.position.z + (neighbor.position.z - currSample.position.z) * t
+
+        var tx = currSample.tangent.x + (neighbor.tangent.x - currSample.tangent.x) * t
+        var ty = currSample.tangent.y + (neighbor.tangent.y - currSample.tangent.y) * t
+        var tz = currSample.tangent.z + (neighbor.tangent.z - currSample.tangent.z) * t
+        val tLen = sqrt(tx * tx + ty * ty + tz * tz).let { if (it > 1e-6f) it else 1f }
+        tx /= tLen; ty /= tLen; tz /= tLen
+
+        var rx = currSample.right.x + (neighbor.right.x - currSample.right.x) * t
+        var ry = currSample.right.y + (neighbor.right.y - currSample.right.y) * t
+        var rz = currSample.right.z + (neighbor.right.z - currSample.right.z) * t
+        val rLen = sqrt(rx * rx + ry * ry + rz * rz).let { if (it > 1e-6f) it else 1f }
+        rx /= rLen; ry /= rLen; rz /= rLen
+
+        // normal = right x tangent
+        var nx = ry * tz - rz * ty
+        var ny = rz * tx - rx * tz
+        var nz = rx * ty - ry * tx
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz).let { if (it > 1e-6f) it else 1f }
+        nx /= nLen; ny /= nLen; nz /= nLen
+
         val refinedDist = if (dPrev < dNext) {
             wrapDistance(currSample.distance - t * sampleStep)
         } else {
             wrapDistance(currSample.distance + t * sampleStep)
         }
 
-        val refinedSample = TrackSample(
-            distance = refinedDist,
-            position = refinedPos,
-            tangent = refinedTangent,
-            right = refinedRight,
-            normal = refinedNormal,
-            curvature = currSample.curvature + (neighbor.curvature - currSample.curvature) * t,
-            bankRadians = currSample.bankRadians + (neighbor.bankRadians - currSample.bankRadians) * t
-        )
-
-        val dx = x - refinedPos.x
-        val dz = z - refinedPos.z
-        val lateral = dx * refinedRight.x + dz * refinedRight.z
+        val dx = x - px
+        val dz = z - pz
+        val lateral = dx * rx + dz * rz
         val distCenter = sqrt(dx * dx + dz * dz)
 
+        out.distance = refinedDist
+        out.posX = px; out.posY = py; out.posZ = pz
+        out.tangX = tx; out.tangY = ty; out.tangZ = tz
+        out.rightX = rx; out.rightY = ry; out.rightZ = rz
+        out.normX = nx; out.normY = ny; out.normZ = nz
+        out.curvature = currSample.curvature + (neighbor.curvature - currSample.curvature) * t
+        out.bankRadians = currSample.bankRadians + (neighbor.bankRadians - currSample.bankRadians) * t
+        out.signedLateralOffset = lateral
+        out.distanceToCenterline = distCenter
+        out.index = bestIdx
+    }
+
+    fun closestPoint(x: Float, z: Float, hintIndex: Int? = null): ClosestTrackResult {
+        val m = MutableClosestTrackResult()
+        closestPointInto(x, z, hintIndex, m)
         return ClosestTrackResult(
-            sample = refinedSample,
-            signedLateralOffset = lateral,
-            distanceToCenterline = distCenter,
-            index = bestIdx
+            sample = TrackSample(
+                distance = m.distance,
+                position = Vec3(m.posX, m.posY, m.posZ),
+                tangent = Vec3(m.tangX, m.tangY, m.tangZ),
+                right = Vec3(m.rightX, m.rightY, m.rightZ),
+                normal = Vec3(m.normX, m.normY, m.normZ),
+                curvature = m.curvature,
+                bankRadians = m.bankRadians
+            ),
+            signedLateralOffset = m.signedLateralOffset,
+            distanceToCenterline = m.distanceToCenterline,
+            index = m.index
         )
     }
 

@@ -1,16 +1,18 @@
 package com.example.physics
 
 import com.example.map.CircuitMap
-import com.example.terrain.AlpineTerrain
+import com.example.track.TrackSpline
 import com.example.track.Vec3
 import com.example.vehicle.GearState
 import com.example.vehicle.VehicleState
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class DrivingInput(
     val steering: Float = 0f,       // -1f (left) .. +1f (right)
@@ -20,6 +22,61 @@ data class DrivingInput(
     val rearBrake: Boolean = false
 )
 
+/**
+ * Lock-free multi-touch input aggregator.
+ * Eliminates the Compose stale-closure race condition where concurrent pointer events
+ * (e.g. steering drag + accelerate press) could overwrite each other on the same frame.
+ */
+class AtomicDrivingInputState {
+    private val steeringBits = AtomicInteger(java.lang.Float.floatToRawIntBits(0f))
+    private val accelerate = AtomicBoolean(false)
+    private val reverse = AtomicBoolean(false)
+    private val frontBrake = AtomicBoolean(false)
+    private val rearBrake = AtomicBoolean(false)
+
+    fun setSteering(value: Float): DrivingInput {
+        steeringBits.set(java.lang.Float.floatToRawIntBits(value.coerceIn(-1f, 1f)))
+        return snapshot()
+    }
+
+    fun setAccelerate(active: Boolean): DrivingInput {
+        accelerate.set(active)
+        return snapshot()
+    }
+
+    fun setReverse(active: Boolean): DrivingInput {
+        reverse.set(active)
+        return snapshot()
+    }
+
+    fun setFrontBrake(active: Boolean): DrivingInput {
+        frontBrake.set(active)
+        return snapshot()
+    }
+
+    fun setRearBrake(active: Boolean): DrivingInput {
+        rearBrake.set(active)
+        return snapshot()
+    }
+
+    fun resetAll(): DrivingInput {
+        steeringBits.set(java.lang.Float.floatToRawIntBits(0f))
+        accelerate.set(false)
+        reverse.set(false)
+        frontBrake.set(false)
+        rearBrake.set(false)
+        return snapshot()
+    }
+
+    fun snapshot(): DrivingInput = DrivingInput(
+        steering = java.lang.Float.intBitsToFloat(steeringBits.get()),
+        accelerate = accelerate.get(),
+        reverse = reverse.get(),
+        frontBrake = frontBrake.get(),
+        rearBrake = rearBrake.get()
+    )
+}
+
 interface VehiclePhysicsController {
     val currentState: VehicleState
     fun resetToStartingGrid()
@@ -27,25 +84,37 @@ interface VehiclePhysicsController {
 }
 
 /**
- * Modular Phase 1 vehicle dynamics controller with:
- * - Realistic longitudinal acceleration, aerodynamic drag, and surface rolling resistance
- * - Speed-sensitive Ackermann steering
- * - Distinct Front Brake (high stopping force, nose dive, understeer bias) vs
- *   Rear Brake (moderate stopping force, trail-brake rotation boost)
- * - Automatic 6-speed gearbox with hysteresis + dedicated Reverse gear
- * - Track elevation following and guardrail containment
+ * Dynamic supercar vehicle physics controller with:
+ * - Zero-allocation spline & terrain surface queries in [step]
+ * - Realistic longitudinal acceleration, aerodynamic drag, and surface friction (asphalt / curb / gravel)
+ * - Speed-sensitive Ackermann steering + lateral tire slip & trail-brake rotation physics
+ * - Dynamic longitudinal weight transfer + spring-damper pitch/roll suspension & off-track rumble
+ * - Guardrail containment with speed-scaled collision impulse telemetry
+ * - Automatic 7-speed ISR gearbox with hysteresis, shift trigger events, & dedicated Reverse gear
  */
 class Phase1VehicleController : VehiclePhysicsController {
 
     private var pos = Vec3.ZERO
     private var yaw = 0f
     private var forwardSpeed = 0f // Signed scalar velocity along heading (+forward, -reverse)
+    private var lateralSpeed = 0f // Lateral velocity along vehicle right axis (drift/slip)
     private var currentGear: GearState = GearState.Neutral
     private var wheelSpin = 0f
     private var hintIdx = 0
     private var smoothedPitch = 0f
+    private var pitchVelocity = 0f
     private var smoothedRoll = 0f
-    private var smoothedNormal = Vec3.UP
+    private var rollVelocity = 0f
+    private var smoothedNormX = 0f
+    private var smoothedNormY = 1f
+    private var smoothedNormZ = 0f
+    private var lateralSlipNorm = 0f
+    private var brakeSlipNorm = 0f
+    private var lastCollisionImpulse = 0f
+    private var offRoadRumblePhase = 0f
+
+    private val surfaceScratch = CircuitMap.MutableSurfaceQueryResult()
+    private val postClosestScratch = TrackSpline.MutableClosestTrackResult()
 
     override var currentState: VehicleState = VehicleState()
         private set
@@ -55,65 +124,74 @@ class Phase1VehicleController : VehiclePhysicsController {
     }
 
     override fun resetToStartingGrid() {
-        // Position slightly behind start/finish checkered line facing forward along the main straight
         val startSample = CircuitMap.spline.sampleAtDistance(CircuitMap.START_LINE_DISTANCE - 4.5f)
         pos = startSample.position
         yaw = atan2(startSample.tangent.x, startSample.tangent.z)
         forwardSpeed = 0f
+        lateralSpeed = 0f
         currentGear = GearState.Neutral
         wheelSpin = 0f
         smoothedPitch = 0f
+        pitchVelocity = 0f
         smoothedRoll = 0f
-        smoothedNormal = startSample.normal
+        rollVelocity = 0f
+        smoothedNormX = startSample.normal.x
+        smoothedNormY = startSample.normal.y
+        smoothedNormZ = startSample.normal.z
+        lateralSlipNorm = 0f
+        brakeSlipNorm = 0f
+        lastCollisionImpulse = 0f
+        offRoadRumblePhase = 0f
 
-        val closest = CircuitMap.spline.closestPoint(pos.x, pos.z, null)
-        hintIdx = closest.index
-        currentState = buildState(closest.sample.distance, true, DrivingInput())
+        CircuitMap.spline.closestPointInto(pos.x, pos.z, null, postClosestScratch)
+        hintIdx = postClosestScratch.index
+        currentState = buildState(postClosestScratch.distance, true, DrivingInput(), false)
     }
 
     override fun step(dtSeconds: Float, input: DrivingInput): VehicleState {
         val dt = dtSeconds.coerceIn(0.001f, 0.05f)
         val steer = input.steering.coerceIn(-1f, 1f)
 
-        val surface = CircuitMap.querySurface(
+        CircuitMap.querySurfaceInto(
             x = pos.x,
             z = pos.z,
             hintIndex = hintIdx,
-            terrainHeightProvider = { wx, wz, closest ->
-                AlpineTerrain.sampleValleyHeight(wx, wz, closest)
-            }
+            out = surfaceScratch
         )
-        hintIdx = surface.closestTrack.index
+        hintIdx = surfaceScratch.closest.index
 
-        // 1. Longitudinal Forces (Engine Drive, Reverse, Independent Front & Rear Brakes, Drag)
-        val maxForwardSpeed = 78.0f // ~281 km/h hypercar pace suited to 2.2km Alpine circuit
-        val maxReverseSpeed = 14.5f // ~52.2 km/h
+        val onAsphalt = surfaceScratch.isOnAsphalt || surfaceScratch.isOnCurb
+        val surfaceGrip = when {
+            surfaceScratch.isOnAsphalt -> 1.0f
+            surfaceScratch.isOnCurb -> 0.88f
+            else -> 0.56f
+        }
+
+        // 1. Longitudinal Forces (Engine Drive, Reverse, Independent Front & Rear Brakes, Aero Drag)
+        val maxForwardSpeed = 79.0f
+        val maxReverseSpeed = 14.5f
+        val prevSpeed = forwardSpeed
 
         var accel = 0f
-
         if (input.accelerate && !input.reverse) {
             if (forwardSpeed < -0.5f) {
-                // Braking out of reverse
-                accel += 24.0f
+                accel += 24.5f * surfaceGrip
             } else {
-                // Hybrid V12 torque curve with strong launch and smooth high-speed taper
                 val speedRatio = (forwardSpeed / maxForwardSpeed).coerceIn(0f, 1f)
-                val engineDrive = 17.5f * (1f - 0.64f * speedRatio * speedRatio)
+                val engineDrive = 18.2f * (1f - 0.62f * speedRatio * speedRatio) * (0.65f + 0.35f * surfaceGrip)
                 accel += engineDrive
             }
         } else if (input.reverse && !input.accelerate) {
             if (forwardSpeed > 1.2f) {
-                // Moving forward: reverse acts smoothly to slow down before engaging R
-                accel -= 18.0f
+                accel -= 18.5f * surfaceGrip
             } else {
                 val revRatio = (abs(forwardSpeed) / maxReverseSpeed).coerceIn(0f, 1f)
-                accel -= 9.5f * (1f - revRatio)
+                accel -= 9.8f * (1f - revRatio)
             }
         }
 
-        // Independent Front & Rear Carbon-Ceramic Brake forces opposing current motion
-        val frontBrakeDecel = if (input.frontBrake) 31.0f else 0f
-        val rearBrakeDecel = if (input.rearBrake) 17.5f else 0f
+        val frontBrakeDecel = if (input.frontBrake) 31.5f * surfaceGrip else 0f
+        val rearBrakeDecel = if (input.rearBrake) 17.8f * surfaceGrip else 0f
         val totalBrakeDecel = frontBrakeDecel + rearBrakeDecel
 
         if (totalBrakeDecel > 0f) {
@@ -130,116 +208,153 @@ class Phase1VehicleController : VehiclePhysicsController {
             }
         }
 
-        // Aerodynamic drag + surface rolling resistance (grass/runoff slows car noticeably)
         val dragCoeff = 0.0028f
-        val rollingResist = if (surface.isOnAsphalt || surface.isOnCurb) 0.85f else 4.2f
+        val rollingResist = if (onAsphalt) 0.85f else 4.4f
         val coastDrag = -forwardSpeed * abs(forwardSpeed) * dragCoeff -
             (if (abs(forwardSpeed) > 0.05f) (if (forwardSpeed > 0f) rollingResist else -rollingResist) else 0f)
 
-        // Subtle gravity component along road slope
         val headingX = sin(yaw)
         val headingZ = cos(yaw)
-        val roadTangentSlope = surface.closestTrack.sample.tangent.y
-        val alignWithTrack = headingX * surface.closestTrack.sample.tangent.x +
-            headingZ * surface.closestTrack.sample.tangent.z
+        val roadTangentSlope = surfaceScratch.closest.tangY
+        val alignWithTrack = headingX * surfaceScratch.closest.tangX +
+            headingZ * surfaceScratch.closest.tangZ
         val slopeAccel = -9.81f * roadTangentSlope * alignWithTrack * 0.45f
 
         forwardSpeed += (accel + coastDrag + slopeAccel) * dt
 
-        // Snap tiny crawl to 0 when no drive input is active
         if (!input.accelerate && !input.reverse && abs(forwardSpeed) < 0.25f) {
             forwardSpeed = 0f
         }
         forwardSpeed = forwardSpeed.coerceIn(-maxReverseSpeed, maxForwardSpeed)
 
-        // 2. Steering & Independent Brake Handling Bias
+        val netLongAccel = (forwardSpeed - prevSpeed) / dt
+
+        // 2. Steering, Lateral Tire Slip, & Independent Brake Handling Bias
         val absSpeed = abs(forwardSpeed)
+        var cornerYawRate = 0f
         if (absSpeed > 0.15f) {
             val speedFactor = min(1f, absSpeed / 6.8f)
             val highSpeedDamp = 1f / (1f + absSpeed * 0.020f)
-            var yawRate = steer * 1.56f * speedFactor * highSpeedDamp
+            var yawRate = steer * 1.56f * speedFactor * highSpeedDamp * (0.72f + 0.28f * surfaceGrip)
 
-            // Distinct brake dynamics:
-            // - Front brake induces front-tire saturation (slight understeer) at high speed
-            // - Rear brake induces trail-brake rotation (extra yaw agility)
             if (input.frontBrake && !input.rearBrake && absSpeed > 8f) {
                 yawRate *= 0.72f
             } else if (input.rearBrake && !input.frontBrake && absSpeed > 5f) {
                 yawRate *= 1.32f
             }
 
-            // World forward is (sin(yaw), cos(yaw)) and screen right is (-cos(yaw), sin(yaw)):
-            // Turning RIGHT (steer > 0) must DECREASE yaw (invert when reversing)
             val directionSign = if (forwardSpeed >= 0f) 1f else -1f
             yaw -= yawRate * directionSign * dt
+            cornerYawRate = yawRate * directionSign
         }
 
-        // 3. Position integration & Guardrail Containment
-        val moveX = sin(yaw) * forwardSpeed * dt
-        val moveZ = cos(yaw) * forwardSpeed * dt
+        // Lateral slip velocity induced by high-speed centrifugal load + rear-brake rotation,
+        // damped rapidly by asphalt lateral tire bite so handling stays predictable and responsive.
+        val centrifugalSlipTarget = steer * (absSpeed / 36f).coerceIn(0f, 1.3f) *
+            (if (input.rearBrake && absSpeed > 8f) 4.4f else 1.85f) / surfaceGrip
+        val lateralDamping = if (input.rearBrake) 5.5f * surfaceGrip else 9.2f * surfaceGrip
+        lateralSpeed += (centrifugalSlipTarget - lateralSpeed) * (1f - kotlin.math.exp(-lateralDamping * dt))
+        if (absSpeed < 1.5f) lateralSpeed *= 0.80f
+
+        val rawSlip = abs(lateralSpeed) / 3.8f +
+            (abs(cornerYawRate) * absSpeed / 26f) * (if (input.rearBrake) 0.55f else 0.22f)
+        lateralSlipNorm = rawSlip.coerceIn(0f, 1f)
+
+        val rawBrakeSlip = if ((input.frontBrake || input.rearBrake) && absSpeed > 8.5f) {
+            ((totalBrakeDecel / 36f) * (absSpeed / 28f).coerceIn(0.3f, 1.15f)).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        brakeSlipNorm += (rawBrakeSlip - brakeSlipNorm) * (1f - kotlin.math.exp(-14f * dt))
+
+        // 3. Position integration & Guardrail Containment with impact impulse
+        val rightX = -cos(yaw)
+        val rightZ = sin(yaw)
+        val moveX = (sin(yaw) * forwardSpeed + rightX * lateralSpeed * 0.28f) * dt
+        val moveZ = (cos(yaw) * forwardSpeed + rightZ * lateralSpeed * 0.28f) * dt
         var nextX = pos.x + moveX
         var nextZ = pos.z + moveZ
 
-        val postClosest = CircuitMap.spline.closestPoint(nextX, nextZ, hintIdx)
+        lastCollisionImpulse = 0f
+        CircuitMap.spline.closestPointInto(nextX, nextZ, hintIdx, postClosestScratch)
         val maxLateral = CircuitMap.BARRIER_HALF_WIDTH - 1.05f
-        val lat = postClosest.signedLateralOffset
+        val lat = postClosestScratch.signedLateralOffset
         if (abs(lat) > maxLateral) {
-            // Slide smoothly along the guardrail boundary & scrub impact speed
             val clampedLat = lat.coerceIn(-maxLateral, maxLateral)
-            val r = postClosest.sample.right
-            val base = postClosest.sample.position
-            nextX = base.x + r.x * clampedLat
-            nextZ = base.z + r.z * clampedLat
+            nextX = postClosestScratch.posX + postClosestScratch.rightX * clampedLat
+            nextZ = postClosestScratch.posZ + postClosestScratch.rightZ * clampedLat
 
-            // Re-align heading subtly away from wall to prevent sticking
-            val t = postClosest.sample.tangent
             val wallSign = if (lat > 0f) 1f else -1f
-            val dotRight = sin(yaw) * r.x + cos(yaw) * r.z
+            val dotRight = sin(yaw) * postClosestScratch.rightX + cos(yaw) * postClosestScratch.rightZ
+            val impactMag = (abs(dotRight) * absSpeed / 24f).coerceIn(0.08f, 1f)
+            if (absSpeed > 2.5f) {
+                lastCollisionImpulse = impactMag
+            }
             if (dotRight * wallSign > 0f) {
-                val targetYaw = atan2(t.x, t.z)
+                val targetYaw = atan2(postClosestScratch.tangX, postClosestScratch.tangZ)
                 val diff = wrapAngle(targetYaw - yaw)
-                yaw += diff * 0.35f
-                forwardSpeed *= 0.88f
+                yaw += diff * 0.36f
+                forwardSpeed *= 0.87f
+                lateralSpeed *= 0.35f
             }
         }
 
-        val finalSurface = CircuitMap.querySurface(
+        CircuitMap.querySurfaceInto(
             x = nextX,
             z = nextZ,
-            hintIndex = postClosest.index,
-            terrainHeightProvider = { wx, wz, closest ->
-                AlpineTerrain.sampleValleyHeight(wx, wz, closest)
-            }
+            hintIndex = postClosestScratch.index,
+            out = surfaceScratch
         )
-        hintIdx = finalSurface.closestTrack.index
+        hintIdx = surfaceScratch.closest.index
 
-        pos = Vec3(nextX, finalSurface.groundY, nextZ)
+        pos = Vec3(nextX, surfaceScratch.groundY, nextZ)
         wheelSpin += (forwardSpeed / 0.308f) * dt
 
-        // 4. Smooth surface normal, brake pitch, and cornering roll
+        // 4. Smooth surface normal & spring-damper chassis suspension (pitch/roll + gravel micro-rumble)
         val normalAlpha = 1f - kotlin.math.exp(-10f * dt)
-        smoothedNormal = smoothedNormal.lerp(finalSurface.normal, normalAlpha).normalized()
+        val nX = smoothedNormX + (surfaceScratch.normX - smoothedNormX) * normalAlpha
+        val nY = smoothedNormY + (surfaceScratch.normY - smoothedNormY) * normalAlpha
+        val nZ = smoothedNormZ + (surfaceScratch.normZ - smoothedNormZ) * normalAlpha
+        val nLen = sqrt(nX * nX + nY * nY + nZ * nZ).let { if (it > 1e-6f) it else 1f }
+        smoothedNormX = nX / nLen
+        smoothedNormY = nY / nLen
+        smoothedNormZ = nZ / nLen
 
-        val targetPitch = when {
-            input.frontBrake && absSpeed > 1f -> -0.025f
-            input.rearBrake && absSpeed > 1f -> -0.008f
-            input.accelerate && forwardSpeed > 0.5f -> 0.014f
-            else -> 0f
+        if (!onAsphalt && absSpeed > 3f) {
+            offRoadRumblePhase += absSpeed * dt * 2.2f
         }
-        // Positive roll compresses outside left suspension when turning right
-        val targetRoll = steer * (absSpeed / maxForwardSpeed).coerceIn(0f, 1f) * 0.036f
-        val suspAlpha = 1f - kotlin.math.exp(-8f * dt)
-        smoothedPitch += (targetPitch - smoothedPitch) * suspAlpha
-        smoothedRoll += (targetRoll - smoothedRoll) * suspAlpha
+        val gravelJitterPitch = if (!onAsphalt && absSpeed > 3f) sin(offRoadRumblePhase * 3.1f) * 0.008f else 0f
+        val gravelJitterRoll = if (!onAsphalt && absSpeed > 3f) cos(offRoadRumblePhase * 2.7f) * 0.011f else 0f
+
+        val weightTransferPitch = (netLongAccel / 32f).coerceIn(-0.028f, 0.018f)
+        val targetPitch = weightTransferPitch + gravelJitterPitch
+        val targetRoll = steer * (absSpeed / maxForwardSpeed).coerceIn(0f, 1f) * 0.042f +
+            (lateralSpeed / 12f).coerceIn(-0.018f, 0.018f) + gravelJitterRoll
+
+        // Underdamped spring-damper suspension response (omega = 12 rad/s, zeta = 0.72)
+        val springK = 144f
+        val dampC = 17.2f
+        val pitchAccel = (targetPitch - smoothedPitch) * springK - pitchVelocity * dampC
+        pitchVelocity += pitchAccel * dt
+        smoothedPitch = (smoothedPitch + pitchVelocity * dt).coerceIn(-0.06f, 0.05f)
+
+        val rollAccel = (targetRoll - smoothedRoll) * springK - rollVelocity * dampC
+        rollVelocity += rollAccel * dt
+        smoothedRoll = (smoothedRoll + rollVelocity * dt).coerceIn(-0.07f, 0.07f)
 
         // 5. Automatic 7-Speed ISR Gear Selection with Hysteresis
         val kmh = abs(forwardSpeed) * 3.6f
+        val prevGear = currentGear
         currentGear = computeAutomaticGear(kmh, forwardSpeed, input)
+        val shifted = currentGear != prevGear &&
+            prevGear is GearState.Forward &&
+            currentGear is GearState.Forward
 
         currentState = buildState(
-            trackDist = finalSurface.closestTrack.sample.distance,
-            onAsphalt = finalSurface.isOnAsphalt || finalSurface.isOnCurb,
-            input = input
+            trackDist = surfaceScratch.closest.distance,
+            onAsphalt = surfaceScratch.isOnAsphalt || surfaceScratch.isOnCurb,
+            input = input,
+            gearShifted = shifted
         )
         return currentState
     }
@@ -272,11 +387,24 @@ class Phase1VehicleController : VehiclePhysicsController {
     private fun buildState(
         trackDist: Float,
         onAsphalt: Boolean,
-        input: DrivingInput
+        input: DrivingInput,
+        gearShifted: Boolean
     ): VehicleState {
-        val rawForward = Vec3(sin(yaw), 0f, cos(yaw))
-        val right = rawForward.cross(smoothedNormal).normalized()
-        val alignedForward = smoothedNormal.cross(right).normalized()
+        val rawFx = sin(yaw)
+        val rawFz = cos(yaw)
+        // right = rawForward x smoothedNormal (rawFy = 0)
+        var rX = -rawFz * smoothedNormY
+        var rY = rawFz * smoothedNormX - rawFx * smoothedNormZ
+        var rZ = rawFx * smoothedNormY
+        val rLen = sqrt(rX * rX + rY * rY + rZ * rZ).let { if (it > 1e-6f) it else 1f }
+        rX /= rLen; rY /= rLen; rZ /= rLen
+
+        // alignedForward = smoothedNormal x right
+        var fX = smoothedNormY * rZ - smoothedNormZ * rY
+        var fY = smoothedNormZ * rX - smoothedNormX * rZ
+        var fZ = smoothedNormX * rY - smoothedNormY * rX
+        val fLen = sqrt(fX * fX + fY * fY + fZ * fZ).let { if (it > 1e-6f) it else 1f }
+        fX /= fLen; fY /= fLen; fZ /= fLen
 
         val kmh = abs(forwardSpeed) * 3.6f
         val rpm = when (val g = currentGear) {
@@ -299,9 +427,9 @@ class Phase1VehicleController : VehiclePhysicsController {
             yawRadians = yaw,
             pitchRadians = smoothedPitch,
             rollRadians = smoothedRoll,
-            forward = alignedForward,
-            right = right,
-            up = smoothedNormal,
+            forward = Vec3(fX, fY, fZ),
+            right = Vec3(rX, rY, rZ),
+            up = Vec3(smoothedNormX, smoothedNormY, smoothedNormZ),
             speedMetersPerSecond = forwardSpeed,
             speedKmh = kmh,
             gear = currentGear,
@@ -315,7 +443,11 @@ class Phase1VehicleController : VehiclePhysicsController {
             trackDistance = trackDist,
             trackHintIndex = hintIdx,
             isOnAsphalt = onAsphalt,
-            isReversing = currentGear == GearState.Reverse
+            isReversing = currentGear == GearState.Reverse,
+            lateralSlipNormalized = lateralSlipNorm,
+            brakeSlipNormalized = brakeSlipNorm,
+            collisionImpulse = lastCollisionImpulse,
+            gearShiftJustTriggered = gearShifted
         )
     }
 

@@ -9,6 +9,7 @@ import com.google.android.filament.IndexBuffer
 import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.RenderableManager
+import com.google.android.filament.Scene
 import com.google.android.filament.Texture
 import com.google.android.filament.VertexBuffer
 import java.nio.ByteBuffer
@@ -37,8 +38,9 @@ class FilamentResourceTracker {
     fun track(mi: MaterialInstance) = mi.also { materialInstances.add(it) }
     fun trackEntity(@Entity entity: Int) = entity.also { entities.add(it) }
 
-    fun destroyAll(engine: Engine) {
+    fun destroyAll(engine: Engine, scene: Scene? = null) {
         entities.forEach { e ->
+            scene?.removeEntity(e)
             engine.destroyEntity(e)
             EntityManager.get().destroy(e)
         }
@@ -209,37 +211,112 @@ class MeshBuilder(initialVertexCapacity: Int = 256) {
         face(0, 1, 5, 4, -u, rt, 0.72f)     // Bottom
     }
 
-    fun buildRenderable(
-        engine: Engine,
-        tracker: FilamentResourceTracker,
-        materialInstance: MaterialInstance,
-        castShadows: Boolean = false,
-        receiveShadows: Boolean = true,
-        culling: Boolean = true
-    ): Int {
+    class PreparedMesh(
+        val vertexCount: Int,
+        val indexCount: Int,
+        val useUshort: Boolean,
+        val vertexBufferData: ByteBuffer,
+        val indexBufferData: ByteBuffer,
+        val centerX: Float,
+        val centerY: Float,
+        val centerZ: Float,
+        val halfX: Float,
+        val halfY: Float,
+        val halfZ: Float
+    ) {
+        fun upload(
+            engine: Engine,
+            tracker: FilamentResourceTracker,
+            materialInstance: MaterialInstance,
+            castShadows: Boolean = false,
+            receiveShadows: Boolean = true,
+            culling: Boolean = true
+        ): Int {
+            val strideBytes = 32
+            val vb = VertexBuffer.Builder()
+                .vertexCount(vertexCount)
+                .bufferCount(1)
+                .attribute(
+                    VertexBuffer.VertexAttribute.POSITION,
+                    0,
+                    VertexBuffer.AttributeType.FLOAT3,
+                    0,
+                    strideBytes
+                )
+                .attribute(
+                    VertexBuffer.VertexAttribute.TANGENTS,
+                    0,
+                    VertexBuffer.AttributeType.SHORT4,
+                    12,
+                    strideBytes
+                )
+                .normalized(VertexBuffer.VertexAttribute.TANGENTS)
+                .attribute(
+                    VertexBuffer.VertexAttribute.UV0,
+                    0,
+                    VertexBuffer.AttributeType.FLOAT2,
+                    20,
+                    strideBytes
+                )
+                .attribute(
+                    VertexBuffer.VertexAttribute.COLOR,
+                    0,
+                    VertexBuffer.AttributeType.UBYTE4,
+                    28,
+                    strideBytes
+                )
+                .normalized(VertexBuffer.VertexAttribute.COLOR)
+                .build(engine)
+            vb.setBufferAt(engine, 0, vertexBufferData)
+            tracker.track(vb)
+
+            val ib = IndexBuffer.Builder()
+                .indexCount(indexCount)
+                .bufferType(
+                    if (useUshort) IndexBuffer.Builder.IndexType.USHORT
+                    else IndexBuffer.Builder.IndexType.UINT
+                )
+                .build(engine)
+            ib.setBuffer(engine, indexBufferData)
+            tracker.track(ib)
+
+            val entity = EntityManager.get().create()
+            tracker.trackEntity(entity)
+
+            RenderableManager.Builder(1)
+                .boundingBox(Box(centerX, centerY, centerZ, halfX, halfY, halfZ))
+                .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib, 0, indexCount)
+                .material(0, materialInstance)
+                .castShadows(castShadows)
+                .receiveShadows(receiveShadows)
+                .culling(culling)
+                .build(engine, entity)
+
+            return entity
+        }
+    }
+
+    /**
+     * Packs interleaved vertex/index buffers on CPU (thread-safe on Dispatchers.Default).
+     */
+    fun prepareMesh(): PreparedMesh {
         require(vertexCount > 0 && indexCount > 0) { "Cannot build empty mesh" }
 
-        // Stride = 12 (pos) + 8 (tangent short4) + 8 (uv float2) + 4 (color ubyte4) = 32 bytes
         val strideBytes = 32
         val vBufferData = ByteBuffer.allocateDirect(vertexCount * strideBytes)
             .order(ByteOrder.nativeOrder())
 
         for (i in 0 until vertexCount) {
             val p3 = i * 3
-            val px = positions[p3]
-            val py = positions[p3 + 1]
-            val pz = positions[p3 + 2]
-            vBufferData.putFloat(px)
-            vBufferData.putFloat(py)
-            vBufferData.putFloat(pz)
+            vBufferData.putFloat(positions[p3])
+            vBufferData.putFloat(positions[p3 + 1])
+            vBufferData.putFloat(positions[p3 + 2])
 
-            val nx = normals[p3]
-            val ny = normals[p3 + 1]
-            val nz = normals[p3 + 2]
-            val tx = tangents[p3]
-            val ty = tangents[p3 + 1]
-            val tz = tangents[p3 + 2]
-            packTangentFrameShort4(tx, ty, tz, nx, ny, nz, vBufferData)
+            packTangentFrameShort4(
+                tangents[p3], tangents[p3 + 1], tangents[p3 + 2],
+                normals[p3], normals[p3 + 1], normals[p3 + 2],
+                vBufferData
+            )
 
             val uv2 = i * 2
             vBufferData.putFloat(uvs[uv2])
@@ -253,68 +330,17 @@ class MeshBuilder(initialVertexCapacity: Int = 256) {
         }
         vBufferData.flip()
 
-        val vb = VertexBuffer.Builder()
-            .vertexCount(vertexCount)
-            .bufferCount(1)
-            .attribute(
-                VertexBuffer.VertexAttribute.POSITION,
-                0,
-                VertexBuffer.AttributeType.FLOAT3,
-                0,
-                strideBytes
-            )
-            .attribute(
-                VertexBuffer.VertexAttribute.TANGENTS,
-                0,
-                VertexBuffer.AttributeType.SHORT4,
-                12,
-                strideBytes
-            )
-            .normalized(VertexBuffer.VertexAttribute.TANGENTS)
-            .attribute(
-                VertexBuffer.VertexAttribute.UV0,
-                0,
-                VertexBuffer.AttributeType.FLOAT2,
-                20,
-                strideBytes
-            )
-            .attribute(
-                VertexBuffer.VertexAttribute.COLOR,
-                0,
-                VertexBuffer.AttributeType.UBYTE4,
-                28,
-                strideBytes
-            )
-            .normalized(VertexBuffer.VertexAttribute.COLOR)
-            .build(engine)
-        vb.setBufferAt(engine, 0, vBufferData)
-        tracker.track(vb)
-
         val useUshort = vertexCount <= 65535
-        val ib = IndexBuffer.Builder()
-            .indexCount(indexCount)
-            .bufferType(
-                if (useUshort) IndexBuffer.Builder.IndexType.USHORT
-                else IndexBuffer.Builder.IndexType.UINT
-            )
-            .build(engine)
-
         val iBufferData = ByteBuffer.allocateDirect(
             indexCount * if (useUshort) Short.SIZE_BYTES else Int.SIZE_BYTES
         ).order(ByteOrder.nativeOrder())
 
         if (useUshort) {
-            for (i in 0 until indexCount) {
-                iBufferData.putShort(indices[i].toShort())
-            }
+            for (i in 0 until indexCount) iBufferData.putShort(indices[i].toShort())
         } else {
-            for (i in 0 until indexCount) {
-                iBufferData.putInt(indices[i])
-            }
+            for (i in 0 until indexCount) iBufferData.putInt(indices[i])
         }
         iBufferData.flip()
-        ib.setBuffer(engine, iBufferData)
-        tracker.track(ib)
 
         val cx = (minX + maxX) * 0.5f
         val cy = (minY + maxY) * 0.5f
@@ -323,20 +349,36 @@ class MeshBuilder(initialVertexCapacity: Int = 256) {
         val hy = max(0.05f, (maxY - minY) * 0.5f)
         val hz = max(0.05f, (maxZ - minZ) * 0.5f)
 
-        val entity = EntityManager.get().create()
-        tracker.trackEntity(entity)
-
-        RenderableManager.Builder(1)
-            .boundingBox(Box(cx, cy, cz, hx, hy, hz))
-            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib, 0, indexCount)
-            .material(0, materialInstance)
-            .castShadows(castShadows)
-            .receiveShadows(receiveShadows)
-            .culling(culling)
-            .build(engine, entity)
-
-        return entity
+        return PreparedMesh(
+            vertexCount = vertexCount,
+            indexCount = indexCount,
+            useUshort = useUshort,
+            vertexBufferData = vBufferData,
+            indexBufferData = iBufferData,
+            centerX = cx,
+            centerY = cy,
+            centerZ = cz,
+            halfX = hx,
+            halfY = hy,
+            halfZ = hz
+        )
     }
+
+    fun buildRenderable(
+        engine: Engine,
+        tracker: FilamentResourceTracker,
+        materialInstance: MaterialInstance,
+        castShadows: Boolean = false,
+        receiveShadows: Boolean = true,
+        culling: Boolean = true
+    ): Int = prepareMesh().upload(
+        engine = engine,
+        tracker = tracker,
+        materialInstance = materialInstance,
+        castShadows = castShadows,
+        receiveShadows = receiveShadows,
+        culling = culling
+    )
 
     companion object {
         /**

@@ -78,6 +78,28 @@ object AssetDependencyManifest {
         val sha256: String
     )
 
+    fun assetExists(assets: AssetManager, assetPath: String): Boolean {
+        return try {
+            assets.open(assetPath).close()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun verifyPresentAssets(assets: AssetManager): List<VerifiedAssetDigest> {
+        return entries.mapNotNull { entry ->
+            if (!assetExists(assets, entry.assetPath)) return@mapNotNull null
+            val bytes = assets.open(entry.assetPath).use { it.readBytes() }
+            VerifiedAssetDigest(
+                assetPath = entry.assetPath,
+                tier = entry.tier,
+                byteSize = bytes.size.toLong(),
+                sha256 = AssetCacheManager.sha256Hex(bytes)
+            )
+        }
+    }
+
     fun verifyAllAndDigest(assets: AssetManager): List<VerifiedAssetDigest> {
         return entries.map { entry ->
             val bytes = assets.open(entry.assetPath).use { it.readBytes() }

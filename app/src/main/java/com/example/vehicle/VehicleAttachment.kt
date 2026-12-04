@@ -37,7 +37,11 @@ data class VehicleState(
     val trackDistance: Float = 0f,
     val trackHintIndex: Int = 0,
     val isOnAsphalt: Boolean = true,
-    val isReversing: Boolean = false
+    val isReversing: Boolean = false,
+    val lateralSlipNormalized: Float = 0f,
+    val brakeSlipNormalized: Float = 0f,
+    val collisionImpulse: Float = 0f,
+    val gearShiftJustTriggered: Boolean = false
 )
 
 /**
@@ -47,6 +51,9 @@ data class VehicleState(
 interface VehicleAttachment {
     fun attachToScene(engine: Engine, scene: Scene)
     fun updateFromTelemetry(engine: Engine, state: VehicleState)
+    fun updateFromTelemetry(engine: Engine, state: VehicleState, dtSeconds: Float) {
+        updateFromTelemetry(engine, state)
+    }
     fun getCameraTargetPosition(state: VehicleState): Vec3
     fun detachFromScene(engine: Engine, scene: Scene)
 }

@@ -90,16 +90,20 @@ class AssetCacheManager(
     private val shaderDir = File(baseDir, "shaders").apply { mkdirs() }
     private val worldDir = File(baseDir, "world").apply { mkdirs() }
     private val externalDir = File(baseDir, "external").apply { mkdirs() }
+    private val glbLodDir = File(baseDir, "glb_lod").apply { mkdirs() }
 
-    private var _shaderCacheHits = 0
-    private var _shaderCacheMisses = 0
-    private var _shaderBytesReused = 0L
-    private var _valleyGridCacheHit = false
-    private var _valleyGridCacheWrites = 0
-    private var _externalCacheHits = 0
-    private var _externalCacheMisses = 0
-    private var _externalBytesReused = 0L
+    @Volatile private var _shaderCacheHits = 0
+    @Volatile private var _shaderCacheMisses = 0
+    @Volatile private var _shaderBytesReused = 0L
+    @Volatile private var _valleyGridCacheHit = false
+    @Volatile private var _valleyGridCacheWrites = 0
+    @Volatile private var _externalCacheHits = 0
+    @Volatile private var _externalCacheMisses = 0
+    @Volatile private var _externalBytesReused = 0L
+    @Volatile private var _glbLodCacheHits = 0
+    @Volatile private var _glbLodCacheWrites = 0
 
+    @Synchronized
     fun snapshotStats(): CacheStats = CacheStats(
         shaderCacheHits = _shaderCacheHits,
         shaderCacheMisses = _shaderCacheMisses,
@@ -110,6 +114,50 @@ class AssetCacheManager(
         externalCacheMisses = _externalCacheMisses,
         externalBytesReused = _externalBytesReused
     )
+
+    fun glbLodCacheMetrics(): Pair<Int, Int> = _glbLodCacheHits to _glbLodCacheWrites
+
+    /**
+     * Loads a cached runtime-optimized GLB LOD matching [assetPath] + SHA-256([sourceHash]|[profile.schemaTag]),
+     * or runs [GlbRuntimeOptimizer.optimizeGlb] and persists the result atomically.
+     */
+    fun loadOrOptimizeGlb(
+        assetPath: String,
+        sourceBytes: ByteArray,
+        profile: GlbRuntimeOptimizer.OptimizationProfile
+    ): ByteArray {
+        val safeName = sanitizeKey(assetPath)
+        val sourceHash = sha256Hex(sourceBytes).take(12)
+        val profHash = sha256Hex(profile.schemaTag).take(8)
+        val target = File(glbLodDir, "${safeName}_${sourceHash}_${profHash}.glb")
+
+        if (target.isFile && target.length() >= 20L) {
+            try {
+                val cached = target.readBytes()
+                if (cached.size >= 20) {
+                    _glbLodCacheHits++
+                    return cached
+                }
+            } catch (_: Throwable) {
+                target.delete()
+            }
+        }
+
+        val optimized = GlbRuntimeOptimizer.optimizeGlb(sourceBytes, profile)
+        if (optimized.isNotEmpty() && optimized !== sourceBytes) {
+            glbLodDir.listFiles()?.forEach { existing ->
+                if (existing.name.startsWith("${safeName}_") &&
+                    existing.name.endsWith("_${profHash}.glb") &&
+                    existing.name != target.name
+                ) {
+                    existing.delete()
+                }
+            }
+            writeBytesAtomically(target, optimized)
+            _glbLodCacheWrites++
+        }
+        return optimized
+    }
 
     /**
      * Reads cached compiled `.filamat` shader bytes matching [materialName] + SHA-256([specSignature]),

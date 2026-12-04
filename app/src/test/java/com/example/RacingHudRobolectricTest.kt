@@ -84,12 +84,17 @@ class RacingHudRobolectricTest {
         val minimap = composeTestRule.onNodeWithTag("road_minimap").assertIsDisplayed()
         val speedHud = composeTestRule.onNodeWithTag("speedometer_hud").assertIsDisplayed()
         val resetBtn = composeTestRule.onNodeWithTag("reset_grid_button").assertIsDisplayed()
+        val pauseBtn = composeTestRule.onNodeWithTag("pause_button").assertIsDisplayed()
 
         // (!) Info button must NOT appear in Gameplay UI
         composeTestRule.onNodeWithTag("credits_button").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("speedometer_value").assertTextEquals("122")
         composeTestRule.onNodeWithTag("gear_indicator").assertTextEquals("4")
+
+        composeTestRule.onNodeWithTag("quality_ultra").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(GraphicsQuality.ULTRA, selectedQuality)
 
         composeTestRule.onNodeWithTag("quality_high").performClick()
         composeTestRule.waitForIdle()
@@ -104,7 +109,8 @@ class RacingHudRobolectricTest {
             rearBrake.getBoundsInRoot(),
             minimap.getBoundsInRoot(),
             speedHud.getBoundsInRoot(),
-            resetBtn.getBoundsInRoot()
+            resetBtn.getBoundsInRoot(),
+            pauseBtn.getBoundsInRoot()
         )
         for (i in boxes.indices) {
             for (j in i + 1 until boxes.size) {

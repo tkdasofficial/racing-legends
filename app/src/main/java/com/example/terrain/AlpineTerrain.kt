@@ -26,20 +26,20 @@ object AlpineTerrain {
     const val MOUNTAIN_ANGULAR_SEGMENTS = 128
 
     fun terrainSignature(): String =
-        "v1|ext=$VALLEY_HALF_EXTENT|divs=$VALLEY_GRID_DIVISIONS|mir=$MOUNTAIN_INNER_RADIUS|mor=$MOUNTAIN_OUTER_RADIUS"
+        "v2|ext=$VALLEY_HALF_EXTENT|divs=$VALLEY_GRID_DIVISIONS|mir=$MOUNTAIN_INNER_RADIUS|mor=$MOUNTAIN_OUTER_RADIUS"
 
     /**
-     * Multi-octave natural rolling Alpine hillside height with subtle ridged crests.
+     * Multi-octave natural rolling Alpine hillside height with eroded ridged outcrops.
      */
     fun naturalHillHeight(x: Float, z: Float): Float {
         val nx = x * 0.0048f
         val nz = z * 0.0048f
-        val hill1 = sin(nx * 1.35f + 0.45f) * cos(nz * 1.15f - 0.30f) * 15.5f
-        val hill2 = sin(nx * 2.85f - nz * 2.05f) * 7.2f
-        val ridge = (1f - abs(sin(nx * 3.7f + nz * 3.1f))) * 4.5f
-        val micro = cos(nx * 7.1f + nz * 6.4f) * 1.4f
+        val hill1 = sin(nx * 1.35f + 0.45f) * cos(nz * 1.15f - 0.30f) * 16.5f
+        val hill2 = sin(nx * 2.85f - nz * 2.05f) * 7.8f
+        val ridge = (1f - abs(sin(nx * 3.9f + nz * 3.3f))) * 6.2f
+        val micro = cos(nx * 7.4f + nz * 6.8f) * 1.8f + sin(nx * 13.2f - nz * 11.7f) * 0.65f
         val ridgeDist = sqrt(x * x + z * z)
-        val bowlLift = ((ridgeDist - 305f).coerceAtLeast(0f) / 210f).let { it * it * 28f }
+        val bowlLift = ((ridgeDist - 295f).coerceAtLeast(0f) / 205f).let { it * it * 31f }
         return 2.6f + hill1 + hill2 + ridge + micro + bowlLift
     }
 
@@ -48,10 +48,38 @@ object AlpineTerrain {
      * the track corridor and smoothly blend into rolling Alpine hills outside the shoulders.
      */
     fun sampleValleyHeight(x: Float, z: Float, closest: ClosestTrackResult): Float {
-        val d = closest.distanceToCenterline
-        val roadY = closest.sample.position.y +
-            closest.signedLateralOffset.coerceIn(-CircuitMap.CURB_OUTER_HALF_WIDTH, CircuitMap.CURB_OUTER_HALF_WIDTH) *
-            sin(closest.sample.bankRadians)
+        return sampleValleyHeightRaw(
+            x = x,
+            z = z,
+            distanceToCenterline = closest.distanceToCenterline,
+            roadCenterY = closest.sample.position.y,
+            signedLateralOffset = closest.signedLateralOffset,
+            bankRadians = closest.sample.bankRadians
+        )
+    }
+
+    fun sampleValleyHeight(x: Float, z: Float, closest: TrackSpline.MutableClosestTrackResult): Float {
+        return sampleValleyHeightRaw(
+            x = x,
+            z = z,
+            distanceToCenterline = closest.distanceToCenterline,
+            roadCenterY = closest.posY,
+            signedLateralOffset = closest.signedLateralOffset,
+            bankRadians = closest.bankRadians
+        )
+    }
+
+    private fun sampleValleyHeightRaw(
+        x: Float,
+        z: Float,
+        distanceToCenterline: Float,
+        roadCenterY: Float,
+        signedLateralOffset: Float,
+        bankRadians: Float
+    ): Float {
+        val roadY = roadCenterY +
+            signedLateralOffset.coerceIn(-CircuitMap.CURB_OUTER_HALF_WIDTH, CircuitMap.CURB_OUTER_HALF_WIDTH) *
+            sin(bankRadians)
 
         val flatCorridor = CircuitMap.CURB_OUTER_HALF_WIDTH + 1.4f
         val runoffOuter = CircuitMap.BARRIER_HALF_WIDTH + 2.8f
@@ -60,14 +88,14 @@ object AlpineTerrain {
         val hillY = naturalHillHeight(x, z)
 
         return when {
-            d <= flatCorridor -> roadY - 0.18f
-            d <= runoffOuter -> {
-                val t = (d - flatCorridor) / (runoffOuter - flatCorridor)
+            distanceToCenterline <= flatCorridor -> roadY - 0.18f
+            distanceToCenterline <= runoffOuter -> {
+                val t = (distanceToCenterline - flatCorridor) / (runoffOuter - flatCorridor)
                 val s = t * t * (3f - 2f * t)
                 (roadY - 0.18f) * (1f - s) + (roadY - 0.04f) * s
             }
-            d <= blendOuter -> {
-                val t = (d - runoffOuter) / (blendOuter - runoffOuter)
+            distanceToCenterline <= blendOuter -> {
+                val t = (distanceToCenterline - runoffOuter) / (blendOuter - runoffOuter)
                 val s = t * t * (3f - 2f * t)
                 (roadY - 0.04f) * (1f - s) + hillY * s
             }
@@ -81,7 +109,8 @@ object AlpineTerrain {
     }
 
     /**
-     * Ridged-multifractal Alpine mountain peak height for outer horizon ring (465m .. 1680m).
+     * Ridged-multifractal Alpine mountain peak height for outer horizon ring (465m .. 1680m)
+     * with asymmetric eroded Dolomite-like spires and talus slopes.
      */
     fun sampleMountainHeight(x: Float, z: Float): Float {
         val r = sqrt(x * x + z * z)
@@ -92,14 +121,15 @@ object AlpineTerrain {
         val angle = atan2(z, x)
 
         // Sharp eroded Alpine ridge crests
-        val r1 = 1f - abs(sin(angle * 6f + 0.7f + r * 0.0014f))
-        val r2 = 1f - abs(cos(angle * 11f - 1.3f - r * 0.0021f))
-        val r3 = 1f - abs(sin(angle * 19f + r * 0.0052f))
-        val crag = sin(x * 0.017f) * cos(z * 0.017f) * 22f +
-            (1f - abs(sin(x * 0.031f - z * 0.027f))) * 16f
+        val r1 = (1f - abs(sin(angle * 5.5f + 0.7f + r * 0.0014f))).let { it * it }
+        val r2 = 1f - abs(cos(angle * 11f - 1.3f - r * 0.0023f))
+        val r3 = 1f - abs(sin(angle * 19f + r * 0.0054f))
+        val r4 = (1f - abs(cos(angle * 31f - r * 0.0091f))) * 0.5f
+        val crag = sin(x * 0.017f) * cos(z * 0.017f) * 26f +
+            (1f - abs(sin(x * 0.033f - z * 0.029f))) * 21f
 
         val envelope = sin(t * PI.toFloat() * 0.80f)
-        val peakHeight = 42f + envelope * (120f + r1 * 155f + r2 * 95f + r3 * 48f) + crag
+        val peakHeight = 44f + envelope * (125f + r1 * 185f + r2 * 105f + r3 * 52f + r4 * 24f) + crag
         val innerEdgeY = naturalHillHeight(x, z) - 3f
         val blendIn = (t * 4.5f).coerceIn(0f, 1f)
         val smoothBlend = blendIn * blendIn * (3f - 2f * blendIn)

@@ -14,6 +14,7 @@ import kotlin.math.sin
 object RealisticTreeBuilder {
 
     enum class Species { PINE, FIR }
+    enum class TreeDetailLevel { COMPACT, FULL }
 
     fun appendTree(
         barkMesh: MeshBuilder,
@@ -22,7 +23,8 @@ object RealisticTreeBuilder {
         base: Vec3,
         scale: Float,
         yaw: Float,
-        leanAmount: Float
+        leanAmount: Float,
+        detailLevel: TreeDetailLevel = TreeDetailLevel.FULL
     ) {
         val height = when (species) {
             Species.PINE -> 12.2f * scale
@@ -33,9 +35,9 @@ object RealisticTreeBuilder {
             Species.FIR -> 0.27f * scale
         }
 
-        // 1. Curved organic tapered trunk (4 vertical segments, 6 radial sides)
-        val segs = 4
-        val sides = 6
+        // 1. Curved organic tapered trunk
+        val segs = if (detailLevel == TreeDetailLevel.COMPACT) 3 else 4
+        val sides = if (detailLevel == TreeDetailLevel.COMPACT) 5 else 6
         val leanDirX = cos(yaw + 1.1f) * leanAmount
         val leanDirZ = sin(yaw + 1.1f) * leanAmount
 
@@ -85,7 +87,11 @@ object RealisticTreeBuilder {
         }
 
         // 2. Angled woody limbs + crossed-bough photographic needle twig clusters
-        val tiers = if (species == Species.PINE) 7 else 8
+        val tiers = when {
+            detailLevel == TreeDetailLevel.COMPACT -> 5
+            species == Species.PINE -> 7
+            else -> 8
+        }
         val startFrac = if (species == Species.PINE) 0.36f else 0.18f
 
         for (tier in 0 until tiers) {
@@ -103,6 +109,8 @@ object RealisticTreeBuilder {
                 Species.FIR -> (1f - tierFrac * 0.82f) * 2.85f * scale
             }
             val boughsInTier = when {
+                detailLevel == TreeDetailLevel.COMPACT && tier == tiers - 1 -> 2
+                detailLevel == TreeDetailLevel.COMPACT -> 3
                 tier == tiers - 1 -> 3
                 tierFrac > 0.65f -> 4
                 else -> 5
@@ -122,7 +130,7 @@ object RealisticTreeBuilder {
                 val boughWidth = boughLen * 0.68f
 
                 // Small woody limb for lower/mid branches
-                if (tier < tiers - 2 && b % 2 == 0) {
+                if (detailLevel == TreeDetailLevel.FULL && tier < tiers - 2 && b % 2 == 0) {
                     val limbEnd = spinePos + boughDir * (boughLen * 0.55f)
                     appendThinBranch(barkMesh, spinePos, limbEnd, baseRadius * 0.22f, sideAxis)
                 }
@@ -150,20 +158,22 @@ object RealisticTreeBuilder {
                     tipShade = tipShade
                 )
 
-                // Tilted vertical/diagonal crossing frond for 3D volumetric density
-                val diagAxis = (sideAxis * 0.55f + nUp * 0.83f).normalized()
-                val diagNormal = diagAxis.cross(boughDir).normalized()
-                appendBentBoughQuad(
-                    mesh = foliageMesh,
-                    root = rootPos,
-                    mid = midPos,
-                    tip = tipPos,
-                    halfWidth = boughWidth * 0.72f,
-                    lateralAxis = diagAxis,
-                    normal = diagNormal,
-                    innerShade = innerShade * 0.92f,
-                    tipShade = tipShade * 0.96f
-                )
+                // Tilted vertical/diagonal crossing frond for 3D volumetric density (every other bough on COMPACT)
+                if (detailLevel == TreeDetailLevel.FULL || (b + tier) % 2 == 0) {
+                    val diagAxis = (sideAxis * 0.55f + nUp * 0.83f).normalized()
+                    val diagNormal = diagAxis.cross(boughDir).normalized()
+                    appendBentBoughQuad(
+                        mesh = foliageMesh,
+                        root = rootPos,
+                        mid = midPos,
+                        tip = tipPos,
+                        halfWidth = boughWidth * 0.72f,
+                        lateralAxis = diagAxis,
+                        normal = diagNormal,
+                        innerShade = innerShade * 0.92f,
+                        tipShade = tipShade * 0.96f
+                    )
+                }
             }
         }
 

@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,8 +46,8 @@ import com.example.ui.theme.TungstenWhite
 
 /**
  * Bottom-right drive pedals:
- * - Large easily reachable ACCELERATE button
- * - Separate clearly distinguishable REVERSE button close beside it
+ * - Large frosted-glass throttle paddle
+ * - Compact distinct reverse paddle beside it
  * Both use independent multi-touch press-and-hold pointer handling.
  */
 @Composable
@@ -62,16 +62,18 @@ fun PedalControls(
 ) {
     var accelPressed by remember { mutableStateOf(false) }
     var reversePressed by remember { mutableStateOf(false) }
+    val latestOnAccelerate by androidx.compose.runtime.rememberUpdatedState(onAccelerateChanged)
+    val latestOnReverse by androidx.compose.runtime.rememberUpdatedState(onReverseChanged)
 
     val cdAccel = stringResource(R.string.cd_accelerate)
     val cdReverse = stringResource(R.string.cd_reverse)
 
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        // REVERSE button (distinct smaller paddle beside Accelerate)
+        // REVERSE glass paddle
         val revShape = RoundedCornerShape(16.dp)
         Box(
             modifier = Modifier
@@ -81,15 +83,15 @@ fun PedalControls(
                 .background(
                     brush = Brush.verticalGradient(
                         colors = if (reversePressed) {
-                            listOf(ReverseIndigo.copy(alpha = 0.65f), Color(0xBB312E81))
+                            listOf(ReverseIndigo.copy(alpha = 0.72f), Color(0xBB312E81))
                         } else {
-                            listOf(Color(0x99111B2E), Color(0xAA0A1120))
+                            listOf(Color(0x880D1624), Color(0x99070C14))
                         }
                     )
                 )
                 .border(
-                    width = if (reversePressed) 2.dp else 1.2.dp,
-                    color = if (reversePressed) ReverseIndigo else Color(0x5594A3B8),
+                    width = if (reversePressed) 1.8.dp else 1.dp,
+                    color = if (reversePressed) ReverseIndigo else Color(0x4494A3B8),
                     shape = revShape
                 )
                 .testTag("reverse_button")
@@ -99,18 +101,21 @@ fun PedalControls(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         reversePressed = true
-                        onReverseChanged(true)
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) {
+                        latestOnReverse(true)
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) {
+                                    ch.consume()
+                                    break
+                                }
                                 ch.consume()
-                                break
                             }
-                            ch.consume()
+                        } finally {
+                            reversePressed = false
+                            latestOnReverse(false)
                         }
-                        reversePressed = false
-                        onReverseChanged(false)
                     }
                 }
                 .padding(8.dp),
@@ -118,13 +123,13 @@ fun PedalControls(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ArrowDownward,
+                    imageVector = Icons.Rounded.KeyboardDoubleArrowDown,
                     contentDescription = null,
                     tint = if (reversePressed) TungstenWhite else ReverseIndigo,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(24.dp)
                 )
                 Text(
                     text = stringResource(R.string.label_reverse),
@@ -134,7 +139,7 @@ fun PedalControls(
             }
         }
 
-        // ACCELERATE button (large ergonomic throttle paddle)
+        // ACCELERATE glass paddle
         val accelShape = RoundedCornerShape(20.dp)
         Box(
             modifier = Modifier
@@ -144,15 +149,15 @@ fun PedalControls(
                 .background(
                     brush = Brush.verticalGradient(
                         colors = if (accelPressed) {
-                            listOf(ThrottleEmerald.copy(alpha = 0.72f), ThrottleEmeraldDark.copy(alpha = 0.90f))
+                            listOf(ThrottleEmerald.copy(alpha = 0.76f), ThrottleEmeraldDark.copy(alpha = 0.92f))
                         } else {
-                            listOf(Color(0xAA10253A), Color(0xBA091524))
+                            listOf(Color(0x940D2234), Color(0xA407101C))
                         }
                     )
                 )
                 .border(
-                    width = if (accelPressed) 2.2.dp else 1.5.dp,
-                    color = if (accelPressed) ThrottleEmerald else AeroCyanBright.copy(alpha = 0.65f),
+                    width = if (accelPressed) 2.dp else 1.2.dp,
+                    color = if (accelPressed) ThrottleEmerald else AeroCyanBright.copy(alpha = 0.55f),
                     shape = accelShape
                 )
                 .testTag("accelerate_button")
@@ -162,18 +167,21 @@ fun PedalControls(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         accelPressed = true
-                        onAccelerateChanged(true)
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) {
+                        latestOnAccelerate(true)
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) {
+                                    ch.consume()
+                                    break
+                                }
                                 ch.consume()
-                                break
                             }
-                            ch.consume()
+                        } finally {
+                            accelPressed = false
+                            latestOnAccelerate(false)
                         }
-                        accelPressed = false
-                        onAccelerateChanged(false)
                     }
                 }
                 .padding(10.dp),
@@ -181,17 +189,17 @@ fun PedalControls(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Speed,
+                    imageVector = Icons.Rounded.KeyboardDoubleArrowUp,
                     contentDescription = null,
                     tint = if (accelPressed) TungstenWhite else ThrottleEmerald,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(34.dp)
                 )
                 Text(
                     text = stringResource(R.string.label_accelerate),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = TungstenWhite
                 )
             }

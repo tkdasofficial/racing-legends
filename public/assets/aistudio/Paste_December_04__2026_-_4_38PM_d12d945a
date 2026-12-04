@@ -1,0 +1,964 @@
+RACING LEGENDS — ULTIMATE MASTER PROMPT
+
+COMPLETE AAA-STYLE RACING EXPERIENCE OVERHAUL, ULTRA-REALISTIC ENVIRONMENT, PROCEDURAL ASSET GENERATION, NATIVE RENDERING, VEHICLE PHYSICS, PROFESSIONAL AUDIO & DEEP PERFORMANCE OPTIMIZATION
+
+Act as a senior AAA racing game developer, Android game engine architect, automotive physics engineer, procedural environment artist, 3D graphics programmer, audio engineer, and performance optimization specialist.
+
+Your mission is to transform the existing RACING LEGENDS project into a polished, immersive, ultra-realistic 3D racing game with professional racing presentation, responsive driving physics, high-quality environmental detail, realistic audio, and excellent performance across a wide range of Android devices.
+
+This is a COMPLETE GAME EXPERIENCE OVERHAUL.
+
+Do not focus only on FPS optimization. Improve the actual racing experience, environment, road, terrain, vehicle physics, camera, audio, controls, UI, rendering quality, startup performance, and overall game stability.
+
+The finished game should feel like a professionally developed mobile racing game rather than a basic 3D driving prototype.
+
+1. PROJECT AUDIT AND PRESERVATION RULES
+
+Before making changes, thoroughly inspect the complete project.
+
+Audit:
+
+- Existing Android architecture.
+- Kotlin and Java source code.
+- Rendering engine.
+- GLB, OBJ, BIN, and texture assets.
+- Track geometry and road spline.
+- Terrain generation.
+- Environment construction.
+- Vehicle model and materials.
+- Vehicle physics.
+- Camera system.
+- Controls and HUD.
+- Audio implementation.
+- Graphics quality management.
+- Asset loading and caching.
+- Startup and lifecycle management.
+- Performance bottlenecks.
+
+Preserve all existing functional systems and high-quality assets.
+
+Important rules:
+
+- Do not delete or replace existing quality assets unnecessarily.
+- Do not change the existing racing circuit layout without a technical reason.
+- Preserve the existing vehicle model, identity, and visual quality.
+- Preserve all existing game functionality.
+- Do not replace the actual environment with primitive placeholder objects.
+- Do not downgrade HIGH or ULTRA visual quality to improve FPS.
+- Do not remove environmental objects simply to reduce rendering workload.
+- Optimize the existing architecture before introducing unnecessary rewrites.
+- Keep the project native Android.
+- Preserve existing asset credits and license information.
+
+Create backups before destructive modifications.
+
+2. ASSET STRATEGY — PROCEDURAL CODE GENERATION FIRST
+
+This is one of the most important requirements.
+
+Do not download external 3D assets for every small object.
+
+Use a hybrid asset-generation approach:
+
+FIRST PRIORITY: Generate assets using code.
+
+SECOND PRIORITY: Download external assets only when procedural generation cannot deliver the required visual quality or complexity efficiently.
+
+Use Kotlin/Java and the existing native rendering engine to generate high-quality procedural geometry, meshes, materials, textures, and environmental objects.
+
+The objective is to reduce external asset dependencies, unnecessary file sizes, loading overhead, and memory consumption while maintaining ultra-realistic visuals.
+
+2.1 Objects to generate procedurally
+
+Generate these objects using code wherever technically practical:
+
+Racing circuit infrastructure
+
+- Realistic individual rubber tires.
+- Stacked tire barriers.
+- Tire walls with natural variation.
+- Metal Armco barriers.
+- Guardrails.
+- Concrete safety barriers.
+- Safety fences.
+- Fence posts and support structures.
+- Trackside poles.
+- Traffic cones.
+- Reflective road markers.
+- Roadside warning signs.
+- Distance marker boards.
+- Corner-number boards.
+- Directional boards.
+- Racing signs.
+- Start/finish gantry.
+- Roadside lighting poles.
+- Drainage structures.
+- Trackside equipment.
+- Simple marshal-post structures.
+- Original fictional advertising boards.
+
+Roadside environment
+
+- Rocks and stones.
+- Small vegetation.
+- Grass clusters.
+- Small bushes.
+- Ground debris.
+- Natural terrain formations.
+- Simple wooden and metal structures.
+- Roadside posts and markers.
+
+Vehicle-related objects
+
+- Tire geometry where separate tire models are needed.
+- Simple wheel-related components.
+- Procedural tire marks.
+- Brake dust and road particles.
+- Tire smoke.
+- Dust effects.
+- Small collision particles.
+
+Visual effects
+
+- Skid marks.
+- Tire trails.
+- Dust.
+- Road debris.
+- Smoke.
+- Small environmental particles.
+- Brake-related effects.
+
+Use realistic dimensions, physically appropriate materials, proper normals, UV mapping, roughness, and lighting.
+
+Do not use crude primitive shapes as the final result.
+
+A procedural tire barrier, for example, should contain realistic tire profiles, rubber surface detail, believable stacking, and correct scale.
+
+Use instancing and shared geometry wherever multiple objects are repeated.
+
+2.2 Procedural material and texture generation
+
+Generate suitable materials and textures programmatically when this can produce the required quality.
+
+Examples:
+
+- Asphalt micro-detail.
+- Rubber material.
+- Concrete.
+- Metal.
+- Painted metal.
+- Road markings.
+- Dirt and soil.
+- Grass and vegetation variation.
+- Rock surface variation.
+- Barrier paint.
+- Reflective materials.
+
+Use procedural texture generation, shader-based detail, normal maps, roughness maps, and PBR material properties where appropriate.
+
+Do not create unnecessarily large textures when shader-based detail can achieve the same result efficiently.
+
+2.3 When external assets are permitted
+
+Use external assets only for objects where code-generated geometry or textures would not provide sufficient quality or would be unnecessarily expensive to develop.
+
+Examples may include:
+
+- Complex tree models.
+- Detailed vegetation models.
+- Complex mountain rock formations.
+- High-quality environment objects.
+- Complex vehicle components.
+- Detailed environmental structures.
+- High-quality sky and environmental textures.
+- Specialized sound effects.
+
+Always prioritize the existing assets if they are already suitable.
+
+3. STRICT ASSET LICENSING AND COMMERCIAL RIGHTS
+
+All externally sourced 3D models, textures, audio, and other media must be legally usable in a commercial game.
+
+For this project, use only:
+
+1. CC0.
+2. CC BY / CC Attribution.
+
+Do not use:
+
+- CC BY-NC.
+- CC BY-ND.
+- CC BY-SA.
+- CC BY-NC-SA.
+- CC BY-NC-ND.
+- Personal-use-only assets.
+- Non-commercial assets.
+- Proprietary assets without commercial permission.
+- Unknown or unclear licenses.
+- Assets whose uploader cannot establish legitimate licensing authority.
+
+Verify the actual license on the original asset page.
+
+Do not assume that all assets from one website share the same license.
+
+Do not confuse a free download with commercial-use permission.
+
+For CC BY assets, preserve:
+
+- Creator name.
+- Asset title.
+- Original source URL.
+- License name.
+- License version.
+- Modifications made.
+- Required attribution notices.
+
+Maintain the existing in-game Credits & Licenses page.
+
+Include the full official license text according to the project's established attribution requirements.
+
+For CC0 assets, maintain internal source records even if attribution is not legally required.
+
+Procedurally generated original assets should not be assigned external asset licenses unless they actually incorporate externally licensed material.
+
+4. COMPLETE RACING ENVIRONMENT OVERHAUL
+
+The current map looks empty and unfinished.
+
+Completely improve the surrounding environment while preserving the existing racing circuit.
+
+Create a premium Alpine countryside racing environment with natural depth and professional circuit infrastructure.
+
+The environment must feel alive and believable.
+
+Add:
+
+- Dense but naturally distributed trees.
+- Multiple tree species and sizes.
+- Grass and vegetation.
+- Bushes.
+- Rocks and natural formations.
+- Natural terrain variation.
+- Mountain slopes.
+- Distant mountain ranges.
+- Rolling hills.
+- Detailed roadside vegetation.
+- Natural environmental transitions.
+- Ground color variation.
+- Appropriate atmospheric depth.
+
+Do not create a repetitive environment where every tree, rock, or bush looks identical.
+
+Use natural distribution, scale variation, rotation, and density.
+
+4.1 Professional racing infrastructure
+
+Add appropriate racing circuit elements:
+
+- Tire barriers.
+- Armco barriers.
+- Guardrails.
+- Safety walls.
+- Safety fences.
+- Racing curbs.
+- Red-and-white corner kerbs.
+- Trackside boards.
+- Fictional sponsor advertisements.
+- Directional signs.
+- Corner-number boards.
+- Distance markers.
+- Start/finish line.
+- Start/finish gantry.
+- Marshal posts.
+- Safety equipment.
+- Roadside warning signs.
+- Reflective markers.
+- Drainage details.
+- Roadside lighting.
+- Trackside equipment.
+
+Position all objects according to believable real-world racing-circuit design.
+
+Do not randomly scatter objects.
+
+4.2 Environment density across graphics presets
+
+The environment must never disappear in LOW graphics.
+
+LOW must still display:
+
+- Essential trees.
+- Grass.
+- Mountains.
+- Terrain.
+- Roadside barriers.
+- Racing signs.
+- Trackside objects.
+- Road markings.
+- Circuit infrastructure.
+
+Only reduce density, detail, shadows, rendering distance, and visual effects.
+
+MEDIUM must display a substantially richer environment.
+
+HIGH and ULTRA must provide the complete intended environmental presentation.
+
+5. ULTRA-REALISTIC TERRAIN AND GROUND
+
+The current terrain and mountains look excessively smooth and artificial.
+
+Improve terrain geometry and materials.
+
+Requirements:
+
+- Natural elevation variation.
+- Irregular mountain silhouettes.
+- Realistic mountain slopes.
+- Natural ground transitions.
+- Grass, soil, dirt, and rock materials.
+- Natural surface variation.
+- Rock formations.
+- Terrain normal maps.
+- Roughness variation.
+- Detail textures.
+- Triplanar or world-space texturing where appropriate.
+- Distance-based terrain detail.
+- Natural sunlight and shadows.
+
+Do not use a single flat green surface for the entire world.
+
+The terrain must have visible depth and realistic surface characteristics.
+
+Use procedural terrain detail where practical.
+
+6. ROAD SYSTEM — ULTRA-REALISTIC RACING ASPHALT
+
+This is a critical priority.
+
+The existing road looks too smooth, flat, and cartoon-like.
+
+Upgrade the road material and surface presentation to resemble a real professional racing circuit.
+
+Use:
+
+- High-quality asphalt textures.
+- Fine asphalt aggregate/grain detail.
+- Subtle micro-surface imperfections.
+- Normal maps.
+- Roughness maps.
+- Realistic asphalt color variation.
+- Subtle reflectivity.
+- Correct UV mapping.
+- Proper texture tiling.
+- Mipmaps.
+- Anisotropic filtering where supported.
+- Realistic road edges.
+- Road shoulders.
+- Racing kerbs.
+- Road markings.
+- Subtle tire rubber buildup.
+- Skid marks in appropriate locations.
+- Natural transitions between road and surrounding terrain.
+
+The road must look like actual asphalt, not a perfectly smooth cartoon surface.
+
+IMPORTANT:
+
+The user wants the fine granular and dotted surface appearance of real asphalt.
+
+Do not add an artificial editor-style grid or visible geometric dot pattern.
+
+Create realistic asphalt grain using suitable textures, procedural shaders, and material detail.
+
+Preserve road geometry quality and avoid visible texture stretching.
+
+7. LIGHTING, MATERIALS AND VISUAL REALISM
+
+Use a consistent PBR-based visual pipeline.
+
+Improve:
+
+- Directional sunlight.
+- Ambient lighting.
+- Image-based lighting where supported.
+- Shadow quality.
+- Contact shadows where practical.
+- Ambient occlusion where appropriate.
+- Environment reflections.
+- Material roughness.
+- Metallic response.
+- Exposure.
+- Tone mapping.
+- Atmospheric perspective.
+- Sky and clouds.
+- Natural color grading.
+
+HIGH and ULTRA should provide visibly better material and lighting quality.
+
+Avoid flat lighting, excessive saturation, plastic-looking surfaces, and cartoon-style shading.
+
+8. NATIVE 3D RENDERER IMPROVEMENT
+
+Audit the existing renderer.
+
+Prefer a mature, reliable native Android rendering engine over unnecessary custom rendering infrastructure.
+
+Evaluate Google Filament as the preferred rendering solution.
+
+If the current renderer is not using Filament effectively, evaluate whether migration would provide a measurable improvement.
+
+If the existing renderer is already suitable, optimize it instead of rewriting it unnecessarily.
+
+Requirements:
+
+- Native Android rendering.
+- Efficient PBR materials.
+- Reliable shader management.
+- Efficient shadow rendering.
+- GPU instancing.
+- Frustum culling.
+- Distance-based LOD.
+- Occlusion culling where beneficial.
+- Efficient draw-call management.
+- Proper GPU resource lifecycle.
+- Shader caching.
+- Efficient texture uploads.
+- Stable rendering during lifecycle changes.
+- No unnecessary custom shader infrastructure.
+- No blocking rendering initialization on the UI thread.
+
+Do not introduce WebView, Three.js, React Three Fiber, browser rendering, or JavaScript-based 3D rendering.
+
+9. VEHICLE PHYSICS — REALISTIC DRIVING FEEL
+
+Improve the entire vehicle physics system.
+
+The car must feel like a real performance vehicle rather than a model sliding across a road.
+
+Implement and tune:
+
+- Vehicle mass.
+- Weight distribution.
+- Acceleration.
+- Engine torque.
+- RPM.
+- Gear ratios.
+- Automatic transmission.
+- Gear shifting.
+- Maximum speed.
+- Braking force.
+- Front/rear brake balance.
+- Tire grip.
+- Tire friction.
+- Understeer.
+- Oversteer.
+- Cornering response.
+- Suspension.
+- Spring and damping.
+- Weight transfer.
+- Wheel rotation.
+- Tire-road contact.
+- Collision response.
+- Vehicle stability.
+
+Avoid unrealistic sliding, floating, excessive grip, sudden physics jumps, or delayed vehicle response.
+
+Use an appropriate fixed physics timestep.
+
+Keep the existing car model and its appearance intact.
+
+10. CAMERA AND SPEED EXPERIENCE
+
+Improve the third-person chase camera.
+
+Implement:
+
+- Smooth camera following.
+- Appropriate camera distance.
+- Appropriate camera height.
+- Natural cornering rotation.
+- Smooth acceleration response.
+- Smooth braking response.
+- Speed-dependent field of view where appropriate.
+- Stable horizon.
+- No camera jitter.
+- No sudden snapping.
+- No excessive camera lag.
+- Camera collision handling.
+
+The camera should make the player feel the car's speed without creating uncomfortable motion.
+
+11. COMPLETE VEHICLE AUDIO SYSTEM — COMMERCIAL-SAFE AUDIO ONLY
+
+Audio is mandatory.
+
+The game must not feel silent or lifeless.
+
+Integrate a complete, dynamic vehicle audio system using legally usable sound effects.
+
+Only use audio assets whose individual license explicitly permits commercial use.
+
+For this project, prioritize:
+
+- CC0 audio.
+- CC BY audio.
+
+Suitable source platforms may include:
+
+- Freesound.
+- Pixabay.
+- OpenGameArt.
+- Other legitimate audio libraries.
+
+However, verify each individual audio file's actual license and commercial-use permissions.
+
+Do not assume every file on a platform is commercially usable.
+
+Do not use:
+
+- Non-commercial audio.
+- Personal-use-only audio.
+- Copyrighted commercial game audio.
+- Extracted audio from Real Racing, Asphalt, Forza, or other commercial games.
+- Unlicensed music.
+- Unverified recordings.
+- Assets with unclear usage rights.
+
+Do not use a sound merely because it is downloadable for free.
+
+11.1 Dynamic engine audio
+
+Implement:
+
+- Engine startup.
+- Engine idle.
+- Low RPM engine.
+- Medium RPM engine.
+- High RPM engine.
+- Acceleration.
+- Deceleration.
+- Engine load variation.
+- RPM-dependent pitch.
+- Throttle-dependent volume.
+- Gear shifting.
+- Engine shutdown where appropriate.
+
+Engine sound must respond to actual vehicle RPM, throttle, and speed.
+
+Use smooth crossfading between engine sound layers.
+
+Avoid abrupt pitch changes and repetitive unnatural loops.
+
+11.2 Braking and tire audio
+
+Implement:
+
+- Normal braking.
+- Hard braking.
+- Tire friction.
+- Tire squeal.
+- Cornering tire sounds.
+- Tire skid.
+- Tire-road interaction.
+- Collision sounds.
+- Road surface interaction where appropriate.
+
+Sounds must respond to actual driving behavior.
+
+11.3 Transmission and mechanical sounds
+
+Implement:
+
+- Gear engagement.
+- Gear shifting.
+- Reverse engagement.
+- Reverse driving sound where appropriate.
+- Mechanical feedback.
+- Suspension sounds where appropriate.
+
+11.4 Audio system optimization
+
+Use a suitable native Android audio implementation or a lightweight compatible audio engine.
+
+Requirements:
+
+- Efficient audio source reuse.
+- No repeated audio object creation every frame.
+- No unnecessary audio processing.
+- Proper mixing.
+- No clipping.
+- Smooth volume transitions.
+- Configurable audio volume.
+- Proper pause/resume handling.
+- Correct synchronization with vehicle physics.
+
+Maintain a dedicated audio credits and licenses record for external audio assets.
+
+12. PROFESSIONAL MOBILE RACING HUD AND CONTROLS
+
+The current UI looks cluttered.
+
+Redesign it with a clean, minimal, premium racing-game appearance.
+
+Use recognizable icons instead of unnecessary text labels.
+
+Required controls:
+
+- Steering control at bottom-left.
+- Accelerator at bottom-right.
+- Reverse/brake control with recognizable icons.
+- Separate front/rear braking only if required by the existing gameplay design.
+- Speedometer.
+- Automatic gear indicator.
+- Compact minimap.
+- Pause button.
+
+Requirements:
+
+- Proper spacing.
+- Consistent icon design.
+- Large enough touch areas.
+- Smooth steering interaction.
+- Semi-transparent glass-style controls where appropriate.
+- Clear visual feedback.
+- Minimal text.
+- No unnecessary buttons.
+- No overlapping controls.
+- Good landscape-screen layout.
+
+Do not remove functionality simply to make the interface minimal.
+
+13. GRAPHICS PRESETS AND EXACT PERFORMANCE TARGETS
+
+Implement four properly optimized graphics configurations.
+
+LOW
+
+- Target 30 FPS.
+- Adaptive resolution, approximately 720p or lower where necessary.
+- Reduced shadow resolution.
+- Reduced vegetation density.
+- Shorter LOD distance.
+- Simplified post-processing.
+- Reduced environmental detail.
+
+However, essential scenery, mountains, road details, and circuit infrastructure must remain visible.
+
+MEDIUM
+
+- Target 60 FPS.
+- 720p rendering.
+- Balanced shadows.
+- Detailed asphalt.
+- Good environmental density.
+- Proper PBR materials.
+- Balanced reflections and lighting.
+- Stable frame pacing.
+
+HIGH
+
+- Target 60 FPS.
+- 1080p rendering.
+- High-quality shadows.
+- Rich environmental detail.
+- Higher vegetation density.
+- Better reflections.
+- Higher-quality materials and textures.
+
+ULTRA
+
+- Maximum practical visual quality.
+- 1080p or higher where hardware supports it.
+- Highest appropriate shadow quality.
+- Maximum practical environmental detail.
+- High-quality reflections and effects.
+- Highest suitable texture quality.
+- Target 60 FPS where the hardware can sustain it.
+
+IMPORTANT:
+
+These are performance targets, not guaranteed results on every Android device.
+
+Do not force 60 FPS on hardware that cannot sustain it.
+
+Use hardware detection, adaptive resolution, appropriate LOD, and quality scaling.
+
+Never make LOW look empty.
+
+Never silently downgrade MEDIUM, HIGH, or ULTRA to make the benchmark look better.
+
+14. COMPLETE CPU, GPU, MEMORY AND FRAME-PACING OPTIMIZATION
+
+Deeply profile the complete project.
+
+Investigate:
+
+- CPU bottlenecks.
+- GPU bottlenecks.
+- Draw calls.
+- Triangle counts.
+- Shader complexity.
+- Overdraw.
+- Texture memory.
+- GLB parsing.
+- Texture decoding.
+- GPU uploads.
+- Terrain generation.
+- Physics calculations.
+- Collision detection.
+- Garbage collection.
+- Main-thread workload.
+- Native memory.
+- GPU memory.
+- Audio processing.
+- Input processing.
+
+Implement where beneficial:
+
+- Asset caching.
+- Lazy loading.
+- Background asset parsing.
+- Progressive loading.
+- GPU instancing.
+- LOD.
+- Frustum culling.
+- Occlusion culling.
+- Object pooling.
+- Buffer reuse.
+- Reduced per-frame allocations.
+- Efficient collision structures.
+- Efficient physics scheduling.
+- Efficient audio source reuse.
+- Proper thread scheduling.
+- Memory-aware quality scaling.
+
+Do not sacrifice visual quality unnecessarily.
+
+Optimize actual bottlenecks using profiling evidence rather than random code changes.
+
+15. INPUT LATENCY AND RESPONSIVENESS
+
+Investigate and fix:
+
+- Steering latency.
+- Acceleration latency.
+- Braking latency.
+- Reverse input latency.
+- Camera response delay.
+- Touch event handling.
+- Input queue delays.
+- Frame synchronization problems.
+
+Requirements:
+
+- Immediate input response.
+- Smooth steering.
+- No lost input events.
+- No unnecessary polling.
+- No blocking main thread.
+- Proper synchronization between physics and rendering.
+- Stable touch controls during frame drops.
+
+16. STARTUP FREEZE, ANR AND LOADING PROBLEMS
+
+The game currently takes too long to start and sometimes freezes after loading, causing Android to display an Application Not Responding message.
+
+Find and fix the actual root cause.
+
+Audit:
+
+- Application startup.
+- Renderer initialization.
+- Shader compilation.
+- GLB parsing.
+- Texture decoding.
+- GPU uploads.
+- Terrain generation.
+- Track construction.
+- Physics initialization.
+- Asset cache validation.
+- Thread synchronization.
+- Main-thread blocking.
+
+Implement:
+
+- Immediate loading-screen display.
+- Asynchronous CPU-heavy operations.
+- Background asset parsing.
+- Progressive resource loading.
+- Deferred nonessential resources.
+- Reuse of valid caches.
+- Avoidance of duplicate initialization.
+- Proper loading-state management.
+- Safe rendering-thread synchronization.
+
+Keep the Android UI responsive throughout startup.
+
+Do not hide ANR messages or use artificial delays as a workaround.
+
+17. BUG FIXING AND STABILITY
+
+Audit and fix all genuine bugs, errors, and glitches.
+
+Include:
+
+- Rendering errors.
+- Missing objects.
+- Broken textures.
+- Incorrect materials.
+- Flickering.
+- Z-fighting.
+- Shadow artifacts.
+- Terrain issues.
+- Road rendering problems.
+- Camera jitter.
+- Physics bugs.
+- Collision issues.
+- Input bugs.
+- Audio glitches.
+- Startup failures.
+- Resource leaks.
+- Threading problems.
+- Lifecycle errors.
+- Crashes.
+- ANR conditions.
+
+Fix root causes instead of adding temporary workarounds.
+
+18. DEEP ITERATIVE DEVELOPMENT AND OPTIMIZATION LOOP
+
+Do not stop after one pass.
+
+Follow this development sequence:
+
+PASS 1 — FULL AUDIT
+
+Inspect the entire project and establish performance and visual baselines.
+
+PASS 2 — PROCEDURAL ASSET GENERATION
+
+Identify every suitable code-generated asset and implement procedural generation.
+
+Avoid unnecessary external downloads.
+
+PASS 3 — EXTERNAL ASSETS
+
+Find only genuinely necessary external assets. Verify their individual commercial licenses before integration.
+
+PASS 4 — ENVIRONMENT
+
+Upgrade the trackside environment, terrain, mountains, roadside objects, racing infrastructure, and scenery.
+
+PASS 5 — ROAD
+
+Upgrade asphalt materials, surface detail, markings, kerbs, and road presentation.
+
+PASS 6 — RENDERER
+
+Improve native rendering, PBR, lighting, materials, shadows, resource handling, and GPU performance.
+
+PASS 7 — PHYSICS AND CAMERA
+
+Improve vehicle dynamics, suspension, tire grip, braking, acceleration, steering, and camera behavior.
+
+PASS 8 — AUDIO
+
+Integrate and test the complete commercial-safe vehicle audio system.
+
+PASS 9 — UI
+
+Redesign the mobile controls and HUD.
+
+PASS 10 — PERFORMANCE
+
+Optimize CPU, GPU, memory, loading, latency, and frame pacing.
+
+PASS 11 — VISUAL AND FUNCTIONAL QA
+
+Inspect all graphics presets and verify the entire game.
+
+PASS 12 — FINAL OPTIMIZATION
+
+Repeat profiling and targeted optimization until additional changes provide diminishing returns.
+
+Do not claim that multiple optimization passes were completed unless they were actually performed.
+
+19. TESTING AND BUILD VERIFICATION
+
+Run:
+
+- Complete Gradle build.
+- Unit tests.
+- Integration tests where available.
+- Asset validation.
+- Renderer initialization tests.
+- Graphics preset switching.
+- Audio initialization and playback tests.
+- Repeated launch tests.
+- Pause/resume tests.
+- Memory lifecycle tests.
+- Cache invalidation tests.
+- Low-memory tests where possible.
+
+Test the actual Android APK on the target device whenever possible.
+
+If physical-device testing is unavailable, clearly state which results are based on builds, automated tests, emulator tests, or code inspection.
+
+Do not claim measured FPS without actual measurement.
+
+20. FINAL REPORT
+
+Provide:
+
+1. Complete project audit findings.
+2. Existing and final rendering architecture.
+3. Renderer migration or optimization justification.
+4. Total existing assets validated.
+5. Number of procedural assets created.
+6. External assets added and their verified licenses.
+7. Road and asphalt improvements.
+8. Terrain and environmental improvements.
+9. Racing infrastructure improvements.
+10. Vehicle physics changes.
+11. Camera improvements.
+12. Audio implementation and audio credits.
+13. UI changes.
+14. LOW, MEDIUM, HIGH, and ULTRA configurations.
+15. Startup and ANR fixes.
+16. CPU, GPU, and memory improvements.
+17. Measured FPS and frame times.
+18. Build and test results.
+19. Remaining limitations.
+
+Clearly separate completed work from unfinished work and measured results from estimates.
+
+FINAL ACCEPTANCE CRITERIA
+
+The project is not complete merely because it builds successfully.
+
+The final game must demonstrate:
+
+- A rich and believable racing environment.
+- No empty-looking LOW graphics preset.
+- Ultra-realistic asphalt and road surface detail.
+- Natural terrain and mountains.
+- Professional racing circuit infrastructure.
+- High-quality procedural assets.
+- Properly licensed external assets only.
+- Realistic vehicle handling.
+- Responsive steering, acceleration, and braking.
+- Smooth chase camera.
+- Dynamic engine, tire, braking, and transmission sounds.
+- Clean professional mobile HUD.
+- Reliable native rendering.
+- Fast and responsive startup.
+- No known startup ANR.
+- Stable frame pacing.
+- Efficient CPU, GPU, and memory usage.
+- Proper LOW, MEDIUM, HIGH, and ULTRA graphics configurations.
+
+The ultimate objective is to deliver a complete, immersive, visually rich, commercially usable, and deeply optimized Android racing game.
+
+Begin with the complete project audit and then implement the improvements directly in the existing project.
+
+Do not stop at recommendations, mockups, or a theoretical optimization report. Make actual code and asset changes, build the project, run available tests, and provide evidence of the completed work.

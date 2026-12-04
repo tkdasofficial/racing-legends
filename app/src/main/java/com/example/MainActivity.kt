@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -11,7 +12,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.hud.RacingViewportScreen
 import com.example.ui.theme.RacingLegendsTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), ComponentCallbacks2 {
+
+    private var trimMemoryListener: ((Int) -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -20,9 +24,24 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             RacingLegendsTheme {
-                RacingViewportScreen()
+                RacingViewportScreen(
+                    onRegisterTrimMemory = { listener ->
+                        trimMemoryListener = listener
+                    }
+                )
             }
         }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        trimMemoryListener?.invoke(level)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimMemoryListener?.invoke(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

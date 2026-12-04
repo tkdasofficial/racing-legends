@@ -5,12 +5,16 @@ import com.example.map.CircuitMap
 import com.example.physics.DrivingInput
 import com.example.physics.Phase1VehicleController
 import com.example.terrain.AlpineTerrain
+import com.example.track.Vec3
 import com.example.vehicle.GearState
+import com.example.vehicle.VehicleTransformMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 class CircuitValidationTest {
 
@@ -45,6 +49,65 @@ class CircuitValidationTest {
                 "Terrain at sample $i ($terrainY) clips road (${s.position.y})",
                 terrainY <= s.position.y - 0.10f
             )
+        }
+    }
+
+    @Test
+    fun `vehicle starts straight along road tangent and maintains orthonormal GLB heading alignment`() {
+        val controller = Phase1VehicleController()
+        val startState = controller.currentState
+        val startSample = CircuitMap.spline.sampleAtDistance(CircuitMap.START_LINE_DISTANCE - 4.5f)
+
+        assertTrue(
+            "Vehicle forward ${startState.forward} must align with road tangent ${startSample.tangent}",
+            startState.forward.dot(startSample.tangent) > 0.999f
+        )
+        assertTrue(
+            "Vehicle right ${startState.right} must align with road right ${startSample.right}",
+            startState.right.dot(startSample.right) > 0.999f
+        )
+        assertTrue(
+            "Vehicle up ${startState.up} must align with road normal ${startSample.normal}",
+            startState.up.dot(startSample.normal) > 0.999f
+        )
+
+        val matrix = FloatArray(16)
+        // Drive and steer continuously through a full 360+ degree yaw sweep and verify basis alignment
+        repeat(420) { stepIdx ->
+            val st = controller.step(
+                1f / 60f,
+                DrivingInput(
+                    steering = if (stepIdx < 60) 0f else 0.7f,
+                    accelerate = true
+                )
+            )
+            val horizHeading = Vec3(sin(st.yawRadians), 0f, cos(st.yawRadians))
+            assertTrue(
+                "Step $stepIdx forward ${st.forward} misaligned from yaw heading $horizHeading",
+                st.forward.dot(horizHeading) > 0.98f
+            )
+            assertTrue(
+                "Step $stepIdx forward and right not orthogonal: dot=${st.forward.dot(st.right)}",
+                abs(st.forward.dot(st.right)) < 1e-4f
+            )
+
+            val baseUp = st.up.normalized()
+            val baseFwd = st.forward.normalized()
+            val baseLeft = baseUp.cross(baseFwd).normalized()
+            VehicleTransformMath.buildBasisMatrix(
+                position = st.position,
+                right = baseLeft,
+                up = baseUp,
+                forward = baseFwd,
+                outMatrix = matrix
+            )
+            // Column 2 (GLB +Z forward) must equal state.forward and determinant must be +1 (no mirror)
+            val col2 = Vec3(matrix[8], matrix[9], matrix[10])
+            assertTrue("GLB +Z forward misaligned from vehicle forward", col2.dot(baseFwd) > 0.999f)
+            val col0 = Vec3(matrix[0], matrix[1], matrix[2])
+            val col1 = Vec3(matrix[4], matrix[5], matrix[6])
+            val det = col0.dot(col1.cross(col2))
+            assertEquals("Chassis transform matrix must be right-handed (+1 det)", 1f, det, 1e-3f)
         }
     }
 

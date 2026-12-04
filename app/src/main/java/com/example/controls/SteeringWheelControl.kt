@@ -60,6 +60,7 @@ fun SteeringWheelControl(
         label = "steeringReturn"
     )
 
+    val latestOnSteeringChanged by androidx.compose.runtime.rememberUpdatedState(onSteeringChanged)
     val cdText = stringResource(R.string.cd_steering_wheel)
 
     Box(
@@ -68,60 +69,59 @@ fun SteeringWheelControl(
             .testTag("steering_wheel_control")
             .semantics { contentDescription = cdText }
             .pointerInput(Unit) {
-                val radiusPx = size.width * 0.5f
-                val center = Offset(radiusPx, size.height * 0.5f)
-                val maxDragPx = (size.width * 0.44f).coerceAtLeast(48f)
-
                 awaitEachGesture {
+                    val radiusPx = size.width * 0.5f
+                    val center = Offset(radiusPx, size.height * 0.5f)
+                    val maxDragPx = (size.width * 0.44f).coerceAtLeast(48f)
+
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     isEngaged = true
-
-                    val startPos = down.position
-                    // Allow immediate slight offset steering if player touches left/right rim
-                    val initialOffset = ((startPos.x - center.x) / (maxDragPx * 1.35f)).coerceIn(-0.45f, 0.45f)
-                    val baseAngle = atan2(startPos.y - center.y, startPos.x - center.x)
-                    var accumSteer = initialOffset
-                    targetSteering = accumSteer
-                    onSteeringChanged(accumSteer)
-
-                    var prevPos = startPos
-                    var prevAngle = baseAngle
-
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        change.consume()
-
-                        val curPos = change.position
-                        val dx = (curPos.x - prevPos.x) / maxDragPx
-
-                        // Blend horizontal drag with circular angular drag around wheel center
-                        val distFromCenter = (curPos - center).getDistance()
-                        val curAngle = atan2(curPos.y - center.y, curPos.x - center.x)
-                        var dAngle = curAngle - prevAngle
-                        while (dAngle > Math.PI) dAngle -= (2.0 * Math.PI).toFloat()
-                        while (dAngle < -Math.PI) dAngle += (2.0 * Math.PI).toFloat()
-
-                        val angularDelta = if (distFromCenter > radiusPx * 0.28f) {
-                            (dAngle / 1.45f)
-                        } else 0f
-
-                        accumSteer = (accumSteer + dx * 0.85f + angularDelta * 0.35f).coerceIn(-1f, 1f)
+                    try {
+                        val startPos = down.position
+                        val initialOffset = ((startPos.x - center.x) / (maxDragPx * 1.35f)).coerceIn(-0.45f, 0.45f)
+                        val baseAngle = atan2(startPos.y - center.y, startPos.x - center.x)
+                        var accumSteer = initialOffset
                         targetSteering = accumSteer
-                        onSteeringChanged(accumSteer)
+                        latestOnSteeringChanged(accumSteer)
 
-                        prevPos = curPos
-                        prevAngle = curAngle
+                        var prevPos = startPos
+                        var prevAngle = baseAngle
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+
+                            val curPos = change.position
+                            val dx = (curPos.x - prevPos.x) / maxDragPx
+
+                            val distFromCenter = (curPos - center).getDistance()
+                            val curAngle = atan2(curPos.y - center.y, curPos.x - center.x)
+                            var dAngle = curAngle - prevAngle
+                            while (dAngle > Math.PI) dAngle -= (2.0 * Math.PI).toFloat()
+                            while (dAngle < -Math.PI) dAngle += (2.0 * Math.PI).toFloat()
+
+                            val angularDelta = if (distFromCenter > radiusPx * 0.28f) {
+                                (dAngle / 1.45f)
+                            } else 0f
+
+                            accumSteer = (accumSteer + dx * 0.85f + angularDelta * 0.35f).coerceIn(-1f, 1f)
+                            targetSteering = accumSteer
+                            latestOnSteeringChanged(accumSteer)
+
+                            prevPos = curPos
+                            prevAngle = curAngle
+                        }
+                    } finally {
+                        isEngaged = false
+                        targetSteering = 0f
+                        latestOnSteeringChanged(0f)
                     }
-
-                    isEngaged = false
-                    targetSteering = 0f
-                    onSteeringChanged(0f)
                 }
             }
     ) {

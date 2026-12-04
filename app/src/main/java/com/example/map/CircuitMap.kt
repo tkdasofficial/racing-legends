@@ -104,6 +104,52 @@ object CircuitMap {
         }
     }
 
+    class MutableSurfaceQueryResult {
+        var groundY: Float = 0f
+        var normX: Float = 0f
+        var normY: Float = 1f
+        var normZ: Float = 0f
+        var isOnAsphalt: Boolean = true
+        var isOnCurb: Boolean = false
+        var isInRunoff: Boolean = false
+        val closest = TrackSpline.MutableClosestTrackResult()
+    }
+
+    /**
+     * Zero-allocation surface query used by fixed-timestep vehicle physics.
+     */
+    fun querySurfaceInto(
+        x: Float,
+        z: Float,
+        hintIndex: Int?,
+        out: MutableSurfaceQueryResult
+    ) {
+        spline.closestPointInto(x, z, hintIndex, out.closest)
+        val lat = out.closest.signedLateralOffset
+        val absLat = abs(lat)
+
+        val onAsphalt = absLat <= ASPHALT_HALF_WIDTH
+        val onCurb = !onAsphalt && absLat <= CURB_OUTER_HALF_WIDTH
+        val inRunoff = !onAsphalt && !onCurb && absLat <= BARRIER_HALF_WIDTH
+
+        if (absLat <= CURB_OUTER_HALF_WIDTH) {
+            val roadEdgeT = lat.coerceIn(-CURB_OUTER_HALF_WIDTH, CURB_OUTER_HALF_WIDTH)
+            out.groundY = out.closest.posY + out.closest.rightY * roadEdgeT
+            out.normX = out.closest.normX
+            out.normY = out.closest.normY
+            out.normZ = out.closest.normZ
+        } else {
+            out.groundY = com.example.terrain.AlpineTerrain.sampleValleyHeight(x, z, out.closest)
+            out.normX = 0f
+            out.normY = 1f
+            out.normZ = 0f
+        }
+
+        out.isOnAsphalt = onAsphalt
+        out.isOnCurb = onCurb
+        out.isInRunoff = inRunoff
+    }
+
     /**
      * Queries road height & surface type at world (x, z).
      * Inside the track corridor, height matches the banked road surface accurately.
@@ -124,7 +170,6 @@ object CircuitMap {
         val inRunoff = !onAsphalt && !onCurb && absLat <= BARRIER_HALF_WIDTH
 
         val groundY = if (absLat <= CURB_OUTER_HALF_WIDTH) {
-            // Exact road deck height including subtle camber
             val roadEdgeT = lat.coerceIn(-CURB_OUTER_HALF_WIDTH, CURB_OUTER_HALF_WIDTH)
             val roadPos = s.position + s.right * roadEdgeT
             roadPos.y
@@ -142,6 +187,22 @@ object CircuitMap {
             isInRunoff = inRunoff,
             closestTrack = closest
         )
+    }
+
+    fun queryGroundYInto(
+        x: Float,
+        z: Float,
+        hintIndex: Int?,
+        scratchClosest: TrackSpline.MutableClosestTrackResult
+    ): Float {
+        spline.closestPointInto(x, z, hintIndex, scratchClosest)
+        val absLat = abs(scratchClosest.signedLateralOffset)
+        return if (absLat <= CURB_OUTER_HALF_WIDTH) {
+            val roadEdgeT = scratchClosest.signedLateralOffset.coerceIn(-CURB_OUTER_HALF_WIDTH, CURB_OUTER_HALF_WIDTH)
+            scratchClosest.posY + scratchClosest.rightY * roadEdgeT
+        } else {
+            com.example.terrain.AlpineTerrain.sampleValleyHeight(x, z, scratchClosest)
+        }
     }
 
     fun queryGroundY(x: Float, z: Float, hintIndex: Int?): Float {

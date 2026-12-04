@@ -10,23 +10,55 @@ import com.google.android.filament.Skybox
 import com.google.android.filament.Texture
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.max
 
 /**
  * Loads bundled CC0 Poly Haven PBR textures (JPG/PNG) and the pre-baked
  * Kloofendal Alpine sky cubemap into Filament GPU textures with mipmaps.
+ *
+ * Separates CPU decoding (`decodeTexture2DAsync` / `decodeAlpineSky`) from Main-thread
+ * GPU upload (`uploadTexture2D` / `uploadAlpineSkyAndIbl`) to eliminate startup ANRs.
  */
 object AssetTextureLoader {
 
-    fun loadTexture2D(
+    class DecodedTextureData(
+        val width: Int,
+        val height: Int,
+        val buffer: ByteBuffer,
+        val srgb: Boolean
+    )
+
+    class DecodedCubemapData(
+        val faceSize: Int,
+        val faceBuffers: Array<ByteBuffer>
+    )
+
+    fun decodeTexture2D(
         assets: AssetManager,
-        engine: Engine,
-        tracker: FilamentResourceTracker,
         assetPath: String,
-        srgb: Boolean
-    ): Texture {
+        srgb: Boolean,
+        maxDimension: Int = 1024
+    ): DecodedTextureData {
+        // First pass: inspect dimensions for quality-aware downsampling without allocating full bitmap
+        var sampleSize = 1
+        if (maxDimension in 1..1023) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            assets.open(assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            val bw = bounds.outWidth
+            val bh = bounds.outHeight
+            if (bw > 0 && bh > 0) {
+                while ((bw / sampleSize) > maxDimension || (bh / sampleSize) > maxDimension) {
+                    sampleSize *= 2
+                }
+            }
+        }
+
         val options = BitmapFactory.Options().apply {
             inPremultiplied = false
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            inSampleSize = sampleSize
         }
         val rawBitmap = assets.open(assetPath).use { stream ->
             BitmapFactory.decodeStream(stream, null, options)
@@ -38,18 +70,26 @@ object AssetTextureLoader {
             rawBitmap
         }
 
-        val width = bitmap.width
-        val height = bitmap.height
+        val width = max(1, bitmap.width)
+        val height = max(1, bitmap.height)
         val buffer = ByteBuffer.allocateDirect(width * height * 4)
         bitmap.copyPixelsToBuffer(buffer)
         buffer.flip()
         bitmap.recycle()
 
-        val format = if (srgb) Texture.InternalFormat.SRGB8_A8 else Texture.InternalFormat.RGBA8
+        return DecodedTextureData(width, height, buffer, srgb)
+    }
+
+    fun uploadTexture2D(
+        engine: Engine,
+        tracker: FilamentResourceTracker,
+        decoded: DecodedTextureData
+    ): Texture {
+        val format = if (decoded.srgb) Texture.InternalFormat.SRGB8_A8 else Texture.InternalFormat.RGBA8
         val canMipmap = Texture.isTextureFormatMipmappable(engine, format)
         val texture = Texture.Builder()
-            .width(width)
-            .height(height)
+            .width(decoded.width)
+            .height(decoded.height)
             .levels(if (canMipmap) 0xff else 1)
             .sampler(Texture.Sampler.SAMPLER_2D)
             .format(format)
@@ -58,7 +98,7 @@ object AssetTextureLoader {
         tracker.track(texture)
 
         val pbd = Texture.PixelBufferDescriptor(
-            buffer,
+            decoded.buffer,
             Texture.Format.RGBA,
             Texture.Type.UBYTE,
             1
@@ -70,17 +110,43 @@ object AssetTextureLoader {
         return texture
     }
 
-    fun loadAlpineSkyAndIbl(
+    fun loadTexture2D(
         assets: AssetManager,
         engine: Engine,
-        tracker: FilamentResourceTracker
-    ): ProceduralTextures.SkyAndIbl {
+        tracker: FilamentResourceTracker,
+        assetPath: String,
+        srgb: Boolean,
+        maxDimension: Int = 1024
+    ): Texture = uploadTexture2D(
+        engine = engine,
+        tracker = tracker,
+        decoded = decodeTexture2D(assets, assetPath, srgb, maxDimension)
+    )
+
+    fun decodeAlpineSkyCubemap(assets: AssetManager): DecodedCubemapData {
         val bytes = assets.open("textures/alpine_sky_128.bin").use { it.readBytes() }
         val header = ByteBuffer.wrap(bytes, 0, 8).order(ByteOrder.LITTLE_ENDIAN)
         val faceSize = header.int
         val faceCount = header.int
         require(faceCount == 6) { "Invalid cubemap face count: $faceCount" }
 
+        val faceBytes = faceSize * faceSize * 4
+        val faceBuffers = Array(6) { faceOrd ->
+            val offset = 8 + faceOrd * faceBytes
+            ByteBuffer.allocateDirect(faceBytes).apply {
+                put(bytes, offset, faceBytes)
+                flip()
+            }
+        }
+        return DecodedCubemapData(faceSize, faceBuffers)
+    }
+
+    fun uploadAlpineSkyAndIbl(
+        engine: Engine,
+        tracker: FilamentResourceTracker,
+        decoded: DecodedCubemapData
+    ): ProceduralTextures.SkyAndIbl {
+        val faceSize = decoded.faceSize
         val tex = Texture.Builder()
             .width(faceSize)
             .height(faceSize)
@@ -91,14 +157,9 @@ object AssetTextureLoader {
             .build(engine)
         tracker.track(tex)
 
-        val faceBytes = faceSize * faceSize * 4
         for (face in Texture.CubemapFace.entries) {
-            val offset = 8 + face.ordinal * faceBytes
-            val faceBuf = ByteBuffer.allocateDirect(faceBytes)
-            faceBuf.put(bytes, offset, faceBytes)
-            faceBuf.flip()
             val pbd = Texture.PixelBufferDescriptor(
-                faceBuf,
+                decoded.faceBuffers[face.ordinal],
                 Texture.Format.RGBA,
                 Texture.Type.UBYTE
             )
@@ -132,4 +193,14 @@ object AssetTextureLoader {
 
         return ProceduralTextures.SkyAndIbl(skybox, indirectLight, tex)
     }
+
+    fun loadAlpineSkyAndIbl(
+        assets: AssetManager,
+        engine: Engine,
+        tracker: FilamentResourceTracker
+    ): ProceduralTextures.SkyAndIbl = uploadAlpineSkyAndIbl(
+        engine = engine,
+        tracker = tracker,
+        decoded = decodeAlpineSkyCubemap(assets)
+    )
 }
